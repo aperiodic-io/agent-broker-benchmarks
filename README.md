@@ -5,13 +5,15 @@ metric is acknowledged events per second for 100, 1,000, 10,000, and 50,000 conc
 logical streams. Payload MiB/s, acknowledgment latency, CPU use and per-node memory are
 recorded alongside it.
 
-**Status:** Benchmark development. Prototype measurements and failed attempts are kept
-separately from the publication matrix. A result requires three broker nodes and evidence
+The benchmark is in development. Prototype measurements and failed attempts are kept
+with their run configuration. A ranked result requires three broker nodes and evidence
 that the measured acknowledgment follows stable storage on at least two nodes.
 
 - [Methodology and admission criteria](docs/methodology.md)
 - [Workload research and reproducibility](docs/workload.md)
 - [Broker qualification](docs/brokers.md)
+- [Design implications for Precog and the MQTT comparison](docs/design-notes.md)
+- [Interoperability pilot and raw results](results/pilot/README.md)
 
 ## Build and run a local check
 
@@ -24,7 +26,7 @@ access to host cgroup counters and Docker. CPU IDs default to 2–7 for brokers 
 mkdir -p bin
 go test ./...
 python3 -m unittest discover -s orchestration
-go build -mod=readonly -o bin/agent-bench ./cmd/agent-bench
+go build -trimpath -buildvcs=false -mod=readonly -o bin/agent-bench ./cmd/agent-bench
 python3 orchestration/run.py redis --streams 100 --rounds 14 \
   --out results/local/redis-100-smoke.json
 ```
@@ -49,15 +51,17 @@ git clone https://github.com/aperiodic-io/precog.git ../precog-source
 git -C ../precog-source switch --detach f96ff205e40861819e073a52d857caa48842a544
 (cd ../precog-source && cargo build --release --locked -p precog-mesh --bin precog-node)
 python3 orchestration/matrix.py --out results/local/durable --repetitions 3 \
-  --brokers precog nats redpanda iggy kafka redis rabbitmq pulsar -- \
+  --brokers precog robustmq nats redpanda iggy kafka redis rabbitmq pulsar artemis valkey -- \
   --precog-binary ../precog-source/target/release/precog-node \
   --precog-revision f96ff205e40861819e073a52d857caa48842a544
 ```
 
 Each repetition runs the four cardinalities for every selected broker in a seeded
 random order, one cluster at a time. The output directory contains the schedule,
-one evidence file per attempt, and the median and range of valid runs per cell.
+one evidence file per attempt, and Markdown and JSON summaries. Add `--resume`
+to the original invocation to continue after an interruption with the same plan.
 Run on a Linux amd64 machine with a local Docker daemon. Iggy requires io_uring support.
+The RobustMQ profile requires an ext4 broker data directory.
 
 ## Generate the corpus
 

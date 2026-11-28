@@ -98,7 +98,45 @@ func openIggy(ctx context.Context, nodes []string, namespace, token string, work
 			})
 		},
 		Close: closeAll,
+		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+			return verifyIggy(ctx, admin, streamID, topicID, cfg)
+		},
 		Evidence: map[string]any{"api": "Iggy TCP SendMessages", "durability": "persisted",
 			"members": meta.Nodes, "partitions": live.PartitionsCount, "stable_copies": 2},
 	}, nil
+}
+
+func verifyIggy(ctx context.Context, client iggy.Client, stream, topic iggy.Identifier, cfg bench.Config) (int, error) {
+	info, err := client.GetTopic(ctx, stream, topic)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, part := range info.Partitions {
+		id := part.Id
+		got, err := client.PollMessages(ctx, stream, topic, iggy.DefaultConsumer(),
+			iggy.LastPollingStrategy(), 1, false, &id)
+		if err != nil {
+			return count, err
+		}
+		if len(got.Messages) == 0 {
+			continue
+		}
+		if len(got.Messages) != 1 || got.PartitionId != id {
+			return count, fmt.Errorf("unexpected Iggy partition readback %d", got.PartitionId)
+		}
+		payload := got.Messages[0].Payload
+		key, _, err := payloadIdentity(payload)
+		if err != nil {
+			return count, err
+		}
+		if err := verifyReadback(cfg, workload.Name(cfg.Namespace, key), payload); err != nil {
+			return count, err
+		}
+		count++
+	}
+	if count == 0 {
+		return count, errors.New("Iggy readback found no published messages")
+	}
+	return count, nil
 }

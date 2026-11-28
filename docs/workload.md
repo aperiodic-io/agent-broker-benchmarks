@@ -34,3 +34,33 @@ omits real think time to measure ingestion capacity.
 Profile v1 is a compact telemetry workload. Full LLM prompt snapshots, concurrent
 subagents, two writers per stream, session churn and burst timing based on traces each
 need a separately named profile before comparing their results.
+
+## Reproduce the calibration
+
+```sh
+bin/agent-bench -corpus -streams 1000 -rounds 14 -seed 20261128 \
+  | python3 orchestration/corpus_stats.py
+```
+
+The JSONL SHA-256 is
+`83076e8f33fd4955b02d0ac15b0c48ae296b7e34f49c4af985e664e1dda0311a`.
+The bytes below include JSON framing and exclude the trailing newline.
+
+| Record | Count | p50 bytes | p95 bytes | p99 bytes |
+|---|---:|---:|---:|---:|
+| Session start | 1,000 | 166 | 169 | 169 |
+| User message | 1,000 | 744 | 1,119 | 1,149 |
+| Model request | 4,000 | 4,811 | 7,368 | 7,883 |
+| Model delta | 4,000 | 665 | 1,084 | 1,123 |
+| Tool call | 2,000 | 142 | 146 | 148 |
+| Tool result | 2,000 | 2,095 | 15,073 | 101,506 |
+| Checkpoint | 1,000 | 2,384 | 4,129 | 4,245 |
+| Assistant message | 1,000 | 1,734 | 3,056 | 3,157 |
+
+The fixed episode makes cross-broker payloads straightforward to match, but it phase
+aligns streams assigned to the same producer worker. Large tool results are synthetic
+outliers and compressed less or more easily depending on the input. Compression is
+disabled in the baseline. The 50,000-stream cell writes one episode per stream.
+The 100-stream cell writes many episodes per stream and therefore exercises longer
+individual histories. A difference between those cells includes both cardinality
+and history shape.

@@ -14,11 +14,11 @@ from run import IMAGES
 STREAMS = (100, 1000, 10000, 50000)
 
 
-def cases(brokers, repetitions, seed):
+def cases(brokers, repetitions, seed, streams=STREAMS):
     order = random.Random(seed)
     planned = []
     for repeat in range(1, repetitions + 1):
-        block = list(itertools.product(brokers, STREAMS))
+        block = list(itertools.product(brokers, streams))
         order.shuffle(block)
         planned.extend((repeat, broker, streams) for broker, streams in block)
     return planned
@@ -52,37 +52,75 @@ def summarize(rows):
     return report
 
 
+def markdown(cells):
+    header = ("Broker", "Streams", "Valid / attempted", "Events/s median [range]", "MiB/s", "p99 ms",
+              "CPU cores cluster", "Max node anon MiB", "Max node charged MiB", "Max node peak MiB")
+    lines = ["# Durable ingestion results", "",
+             "Values are medians of valid runs. Node memory columns use the highest node in each run.",
+             "", "| " + " | ".join(header) + " |",
+             "| " + " | ".join(["---", *(["---:"] * (len(header) - 1))]) + " |"]
+    for row in cells:
+        good, failed = row["successful"], row["failed"]
+        values = [row["broker"], f"{row['streams']:,}", f"{good} / {good + failed}"]
+        if good:
+            rate = row["events_per_second"]
+            values.append(f"{rate['median']:,.0f} [{rate['min']:,.0f}–{rate['max']:,.0f}]")
+            values.append(f"{row['payload_mib_per_second']['median']:.2f}")
+            values.append(f"{row['ack_latency_ms']['p99']['median']:.2f}")
+            values.extend(f"{row[key]['median']:.2f}" for key in (
+                "cluster_cpu_cores", "max_node_steady_anon_mib",
+                "max_node_steady_charged_mib", "max_node_peak_mib",
+            ))
+        else:
+            values.extend("—" for _ in header[3:])
+        lines.append("| " + " | ".join(values) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def save_plan(path, plan, resume):
+    target = path / "plan.json"
+    if resume:
+        if json.loads(target.read_text()) != plan:
+            raise ValueError("resume requires the original plan")
+        return
+    path.mkdir(parents=True, exist_ok=False)
+    target.write_text(json.dumps(plan, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--brokers", nargs="+", choices=IMAGES, required=True)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--seed", type=int, default=20261128)
+    parser.add_argument("--streams", type=int, nargs="+", choices=STREAMS, default=STREAMS)
+    parser.add_argument("--resume", action="store_true")
     parser.add_argument("runner_args", nargs=argparse.REMAINDER,
                         help="run.py arguments following --")
     opts = parser.parse_args()
-    if opts.repetitions < 1 or len(set(opts.brokers)) != len(opts.brokers):
-        parser.error("use positive repetitions and distinct brokers")
+    if opts.repetitions < 1 or len(set(opts.brokers)) != len(opts.brokers) or len(set(opts.streams)) != len(opts.streams):
+        parser.error("use positive repetitions, distinct brokers and distinct stream counts")
     extra = opts.runner_args
     if extra and extra[0] == "--":
         extra = extra[1:]
-    opts.out.mkdir(parents=True, exist_ok=False)
-    planned = cases(opts.brokers, opts.repetitions, opts.seed)
-    (opts.out / "plan.json").write_text(json.dumps({"cases": planned, "seed": opts.seed,
-                                                   "runner_args": extra}, indent=2) + "\n")
+    planned = cases(opts.brokers, opts.repetitions, opts.seed, opts.streams)
+    save_plan(opts.out, {"cases": [list(c) for c in planned], "seed": opts.seed, "runner_args": extra}, opts.resume)
     rows = []
     runner = Path(__file__).with_name("run.py")
     for repeat, broker, streams in planned:
         path = opts.out / f"{broker}-{streams}-r{repeat}.json"
-        cmd = [sys.executable, str(runner), broker, "--streams", str(streams),
-               "--seed", str(opts.seed), "--out", str(path), *extra]
-        print(f"Starting {path.stem}", flush=True)
-        result = subprocess.run(cmd)
         if not path.exists():
-            row = {"broker": broker, "streams": streams, "error": f"runner exited {result.returncode}"}
-            path.write_text(json.dumps(row, indent=2) + "\n")
+            cmd = [sys.executable, str(runner), broker, "--streams", str(streams),
+                   "--seed", str(opts.seed), "--out", str(path), *extra]
+            print(f"Starting {path.stem}", flush=True)
+            result = subprocess.run(cmd)
+            if not path.exists():
+                row = {"broker": broker, "streams": streams, "error": f"runner exited {result.returncode}"}
+                path.write_text(json.dumps(row, indent=2) + "\n")
         rows.append(json.loads(path.read_text()))
-        (opts.out / "summary.json").write_text(json.dumps(summarize(rows), indent=2) + "\n")
+        report = summarize(rows)
+        (opts.out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
+        (opts.out / "summary.md").write_text(markdown(report))
     return int(any(r["failed"] for r in summarize(rows)))
 
 

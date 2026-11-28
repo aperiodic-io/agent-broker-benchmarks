@@ -72,7 +72,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return enc.Encode(map[string]any{"type": "result", "broker": *broker, "evidence": target.Evidence, "result": measured})
+	var readback any
+	if target.Verify != nil {
+		if err := enc.Encode(map[string]string{"type": "phase", "phase": "verify"}); err != nil {
+			return err
+		}
+		verify, done := context.WithTimeout(ctx, 60*time.Second)
+		defer done()
+		count, err := target.Verify(verify, cfg)
+		if err != nil {
+			return fmt.Errorf("untimed readback after %d verified events: %w", count, err)
+		}
+		readback = count
+	}
+	return enc.Encode(map[string]any{"type": "result", "broker": *broker, "evidence": target.Evidence,
+		"verified_payloads": readback, "result": measured})
 }
 
 func main() {

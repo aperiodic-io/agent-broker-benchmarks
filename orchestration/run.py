@@ -37,6 +37,9 @@ IMAGES = {
     "iggy": "apache/iggy@sha256:b35fc2841964f2962a5f164d33b3ae3a9de99a66920defd3cd8a1c039470602d",
     "rabbitmq": "docker.io/library/rabbitmq@sha256:b736d649308e1b3e1a116c3f36986b605ee3d03e88f10166be2900083d2e63f2",
     "pulsar": "apachepulsar/pulsar@sha256:c30ad1646e00b2a7c9e89de949a91b6506afc5f1bd3f402a23eefc46990def88",
+    "robustmq": "ghcr.io/robustmq/robustmq@sha256:d2b22aa7320e8d8b2b4b512c57aeeb9d4fe3d98b132796aafd6c25e388641de9",
+    "artemis": "apache/activemq-artemis@sha256:8e226a9885333ea5140cbedca49ee2db9bd5a59bee80844f8cf984f8e5173276",
+    "valkey": "valkey/valkey@sha256:d827e7f7552cdee40cc7482dbae9da020f42bc47669af6f71182a4ef76a22773",
 }
 
 
@@ -82,6 +85,11 @@ def fields(path):
     return {k: int(v) for k, v in (line.split() for line in path.read_text().splitlines())}
 
 
+def host_pressure():
+    return {name: Path(f"/proc/pressure/{name}").read_text().strip()
+            for name in ("cpu", "io", "memory") if Path(f"/proc/pressure/{name}").exists()}
+
+
 class Deployment:
     def __init__(self, opts, work):
         self.opts = opts
@@ -95,7 +103,8 @@ class Deployment:
         self.ports = [opts.port + i for i in range(3)]
         self.nodes = [f"127.0.0.1:{p}" for p in self.ports]
 
-    def start(self, i, args, env=None, entry=None, security=None, ip=None):
+    def start(self, i, args, env=None, entry=None, security=None, ip=None, directory=None):
+        disk_guard(self.work, self.opts.reserve_gib, self.opts.docker_root)
         name = f"agent-bench-{self.run_id}-{i}"
         image = IMAGES[self.opts.broker]
         cpu = self.opts.first_cpu + i * 2
@@ -116,6 +125,8 @@ class Deployment:
             options.extend(["--security-opt", security])
         if entry:
             options += ["--entrypoint", entry]
+        if directory:
+            options += ["--workdir", directory]
         self.names.append(name)
         command("docker", "run", "-d", "--name", name, *options, image, *args, timeout=90)
         info = json.loads(command("docker", "inspect", name))[0]
@@ -131,9 +142,9 @@ class Deployment:
         self.cgroups.append(group)
         redacted = {k: "<generated>" if k.endswith(("PASSWORD", "PASS", "SECRET")) else v
                     for k, v in (env or {}).items()}
-        self.specs.append({"name": name, "image": image, "image_id": info["Image"], "limits": limits,
+        self.specs.append({"name": name, "node_index": i, "image": image, "image_id": info["Image"], "limits": limits,
                            "argv": args, "environment": redacted, "entrypoint": entry,
-                           "security_opt": security, "private_ip": ip})
+                           "security_opt": security, "private_ip": ip, "workdir": directory})
 
     def config(self, i, text, suffix="conf", folder=""):
         name = f"node{i}.{suffix}"
@@ -159,6 +170,10 @@ class Deployment:
             self.provision_rabbitmq()
         if broker == "pulsar":
             self.provision_pulsar()
+        if broker == "robustmq":
+            self.provision_robustmq()
+        if broker == "artemis":
+            self.provision_artemis()
         for i, endpoint in enumerate(self.nodes):
             if broker == "nats":
                 routes = ", ".join(f"nats://127.0.0.1:{port+10+j}" for j in range(3) if j != i)
@@ -169,10 +184,11 @@ jetstream {{ store_dir: "/bench/data{i}", sync_interval: always }}
 cluster {{ name: agentbench, listen: 127.0.0.1:{port+10+i}, routes: [{routes}] }}
 """)
                 self.start(i, ["-c", conf], entry="/bench/nats-server")
-            elif broker == "redis":
+            elif broker in ("redis", "valkey"):
                 replica = ["--replicaof", "127.0.0.1", str(port)] if i else []
-                self.start(i, ["redis-server", "--bind", "127.0.0.1", "--port", str(port+i),
+                self.start(i, [f"{broker}-server", "--bind", "127.0.0.1", "--port", str(port+i),
                                "--appendonly", "yes", "--appendfsync", "always", "--save", "",
+                               "--no-appendfsync-on-rewrite", "no",
                                "--auto-aof-rewrite-percentage", "0", "--dir", f"/bench/data{i}", *replica])
             elif broker == "kafka":
                 votes = ",".join(f"{j+1}@127.0.0.1:{port+10+j}" for j in range(3))
@@ -284,6 +300,129 @@ allowAutoTopicCreation=false
                 "--broker-service-url", f"pulsar://{ips[0]}:6650", timeout=90)
         (self.work / "pulsar-metadata-ready").touch()
 
+    def provision_robustmq(self):
+        filesystem = command("findmnt", "-T", str(self.work), "-n", "-o", "FSTYPE")
+        if filesystem != "ext4":
+            raise RuntimeError(f"RobustMQ synchronous inode profile requires ext4, got {filesystem}")
+        ips = self.create_bridge(static_ips=True)
+        self.nodes = [f"{ip}:9092" for ip in ips]
+        peers = ", ".join(f'{i+1} = "{ip}:1228"' for i, ip in enumerate(ips))
+        for i, ip in enumerate(ips):
+            data = self.work / f"data{i}"
+            command("chattr", "+S", str(data))
+            log_dir = self.work / f"log{i}"
+            log_dir.mkdir()
+            log_dir.chmod(0o777)
+            conf = self.config(i, f"""cluster_name = "agentbench"
+broker_id = {i+1}
+broker_ip = "{ip}"
+roles = ["meta", "broker", "engine"]
+grpc_port = 1228
+http_port = 58080
+meta_addrs = {{ {peers} }}
+data_path = "/bench/data{i}/meta"
+
+[log]
+log_config = "/robustmq/config/logger.toml"
+log_path = "/bench/log{i}"
+
+[broker_network]
+accept_thread_num = 1
+handler_thread_num = 2
+queue_size = 5000
+tls_cert = "/robustmq/config/certs/cert.pem"
+tls_key = "/robustmq/config/certs/key.pem"
+
+[meta_runtime]
+meta_worker_threads = 2
+
+[runtime]
+server_worker_threads = 2
+
+[mqtt_runtime]
+broker_worker_threads = 2
+
+[storage_runtime]
+tcp_port = 1779
+max_segment_size = 1073741824
+data_path = ["/bench/data{i}/engine"]
+io_thread_num = 2
+replica_fetch_max_wait_ms = 5
+replica_fetch_backoff_ms = 25
+
+[kafka_runtime]
+tcp_port = 9092
+""", "toml")
+            self.start(i, [f"--conf={conf}"], ip=ip)
+            # The first meta node forms the initial cluster on its own. Early
+            # simultaneous registrations can race the internal topic bootstrap.
+            self.wait_listener(self.nodes[i], time.monotonic() + 45)
+
+    def verify_robustmq_inodes(self):
+        counts = []
+        for i in range(3):
+            data = self.work / f"data{i}"
+            files = sorted(p for p in data.rglob("*") if p.is_file())
+            if not files or any(p.is_symlink() for p in files):
+                raise RuntimeError(f"RobustMQ node {i} expected local data files only")
+            argv = ["lsattr", "-d", str(data), *(str(p) for p in files)]
+            flags = [line.split()[0] for line in command(*argv).splitlines()]
+            if len(flags) != 1 + len(files) or any("S" not in flag for flag in flags):
+                raise RuntimeError(f"RobustMQ node {i} has data inodes without synchronous writes")
+            counts.append(len(files))
+        self.readiness["ext4_sync_inode_files_per_node"] = counts
+
+    def verify_rabbitmq_membership(self):
+        result = command("docker", "exec", self.names[0], "rabbitmqctl", "list_queues",
+                         "name", "type", "members", "online", "--formatter", "json", timeout=30)
+        queues = json.loads(result)
+        expected = {f"agent-{self.opts.namespace}-{i:02d}" for i in range(12)}
+        members = {f"rabbit@node{i}" for i in range(3)}
+        if {queue["name"] for queue in queues} != expected or any(
+            queue["type"] != "quorum" or set(queue["members"]) != members or set(queue["online"]) != members
+            for queue in queues
+        ):
+            raise RuntimeError(f"RabbitMQ quorum membership mismatch: {queues}")
+        self.readiness["quorum_queues"] = queues
+
+    def provision_artemis(self):
+        ips = self.create_bridge(static_ips=True)
+        self.nodes = [f"{ip}:5672" for ip in ips]
+        addresses = "\n".join(
+            f'      <address name="{name}"><anycast><queue name="{name}"><durable>true</durable></queue></anycast></address>'
+            for name in ["agent-check", *(f"agent-{i:02d}" for i in range(12))])
+        mirrors = "\n".join(
+            f"""      <amqp-connection name="mirror{i}" uri="tcp://{ip}:5672" retry-interval="250">
+        <mirror sync="true" message-acknowledgements="false" queue-creation="false" queue-removal="false"/>
+      </amqp-connection>""" for i, ip in enumerate(ips) if i)
+        for i in (1, 2, 0):
+            folder = self.work / f"data{i}" / "etc-override"
+            folder.mkdir()
+            config = folder / "broker.xml"
+            connections = "" if i else f"<broker-connections>\n{mirrors}\n    </broker-connections>"
+            config.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<configuration xmlns="urn:activemq">
+  <core xmlns="urn:activemq:core">
+    <name>agentbench-{i}</name>
+    <persistence-enabled>true</persistence-enabled>
+    <security-enabled>false</security-enabled>
+    <journal-type>NIO</journal-type>
+    <journal-datasync>true</journal-datasync>
+    <journal-sync-transactional>true</journal-sync-transactional>
+    <journal-sync-non-transactional>true</journal-sync-non-transactional>
+    <min-disk-free>{self.opts.reserve_gib}GiB</min-disk-free>
+    <acceptors><acceptor name="amqp">tcp://0.0.0.0:5672?protocols=AMQP</acceptor></acceptors>
+    {connections}
+    <addresses>
+{addresses}
+    </addresses>
+  </core>
+</configuration>
+""")
+            self.config_paths.append(config)
+            self.start(i, ["run"], {"JAVA_ARGS": "-Xms256m -Xmx2048m -XX:ActiveProcessorCount=2"},
+                       ip=ips[i], directory=f"/bench/data{i}")
+
     def provision_rabbitmq(self):
         self.create_bridge()
         self.token = uuid.uuid4().hex
@@ -346,20 +485,22 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
     def wait_ready(self):
         deadline = time.monotonic() + 120
         for endpoint in self.nodes:
-            host, port = endpoint.split(":")
-            while True:
-                disk_guard(self.work, self.opts.reserve_gib, self.opts.docker_root)
-                try:
-                    with socket.create_connection((host, int(port)), timeout=.25):
-                        break
-                except OSError:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError(f"broker port {port} never became ready") from None
-                    if any(command("docker", "inspect", "-f", "{{.State.Running}}", n) != "true"
-                           for n in self.names):
-                        raise RuntimeError(f"a broker exited before port {port} was ready") from None
-                    time.sleep(.5)
+            self.wait_listener(endpoint, deadline)
         time.sleep(2)
+        if self.opts.broker == "redpanda":
+            settings = {"enable_leader_balancer": "false", "partition_autobalancing_mode": "off"}
+            for key, value in settings.items():
+                command("docker", "exec", self.names[0], "rpk", "-X",
+                        f"admin.hosts=127.0.0.1:{self.opts.port+20}",
+                        "cluster", "config", "set", key, value)
+            for i in range(3):
+                for key, value in settings.items():
+                    effective = command("docker", "exec", self.names[i], "rpk", "-X",
+                                        f"admin.hosts=127.0.0.1:{self.opts.port+20+i}",
+                                        "cluster", "config", "get", key)
+                    if effective.strip('"') != value:
+                        raise RuntimeError(f"Redpanda node {i} config {key}={effective!r}, expected {value!r}")
+            self.readiness["cluster_config"] = settings
         if self.opts.broker == "pulsar":
             hosts = [endpoint.split(":")[0] for endpoint in self.nodes]
             while time.monotonic() < deadline:
@@ -382,6 +523,8 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
             command(*args, "namespaces", "set-persistence", "--bookkeeper-ensemble", "3",
                     "--bookkeeper-write-quorum", "3", "--bookkeeper-ack-quorum", "2",
                     "public/default", timeout=30)
+            command(*args, "namespaces", "set-retention", "--size=-1", "--time=-1",
+                    "public/default", timeout=30)
             members = command(*args, "bookies", "list-bookies", timeout=30)
             if any(host not in members for host in hosts):
                 raise RuntimeError(f"three bookies must be active: {members}")
@@ -401,9 +544,9 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
                 time.sleep(.5)
             else:
                 raise RuntimeError(f"RabbitMQ cluster expected three running members: {status[-4000:]}")
-        if self.opts.broker == "redis":
+        if self.opts.broker in ("redis", "valkey"):
             while True:
-                info = command("docker", "exec", self.names[0], "redis-cli", "-p",
+                info = command("docker", "exec", self.names[0], f"{self.opts.broker}-cli", "-p",
                                str(self.ports[0]), "INFO", "replication")
                 if "connected_slaves:2" in info and info.count("state=online") == 2:
                     self.readiness["online_replicas"] = 2
@@ -412,14 +555,34 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
                     raise RuntimeError("Redis replicas never synchronized")
                 time.sleep(.5)
 
+    def wait_listener(self, endpoint, deadline):
+        host, port = endpoint.split(":")
+        while True:
+            disk_guard(self.work, self.opts.reserve_gib, self.opts.docker_root)
+            try:
+                with socket.create_connection((host, int(port)), timeout=.25):
+                    return
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"broker listener {endpoint} never became ready") from None
+                if any(command("docker", "inspect", "-f", "{{.State.Running}}", n) != "true"
+                       for n in self.names):
+                    raise RuntimeError(f"a broker exited before {endpoint} was ready") from None
+                time.sleep(.5)
+
     def snapshot(self):
-        return [{"cpu_us": fields(c / "cpu.stat")["usage_usec"],
-                 "anon_mib": fields(c / "memory.stat")["anon"] / MIB,
-                 "file_mib": fields(c / "memory.stat")["file"] / MIB,
+        samples = []
+        for c in self.cgroups:
+            cpu = fields(c / "cpu.stat")
+            memory = fields(c / "memory.stat")
+            samples.append({"cpu_us": cpu["usage_usec"],
+                 "cpu_throttled_us": cpu.get("throttled_usec", 0),
+                 "anon_mib": memory["anon"] / MIB,
+                 "file_mib": memory["file"] / MIB,
                  "charged_mib": int((c / "memory.current").read_text()) / MIB,
                  "peak_mib": int((c / "memory.peak").read_text()) / MIB,
-                 "oom_kills": fields(c / "memory.events")["oom_kill"]}
-                for c in self.cgroups]
+                 "oom_kills": fields(c / "memory.events")["oom_kill"]})
+        return samples
 
     def configs(self):
         rendered = {}
@@ -503,12 +666,12 @@ def measure(deployment, opts, nodes):
             errors.seek(0)
             raise RuntimeError(f"driver status {process.returncode}: {errors.read().decode(errors='replace')[-4000:]}")
     done = [s for s in samples if s["phase"] == "done"]
-    end = deployment.snapshot()
-    if any(n["oom_kills"] for n in end):
+    if any(n["oom_kills"] for n in deployment.snapshot()):
         raise RuntimeError("a broker was OOM-killed")
     load = [s for s in samples if s["phase"] == "measure"]
     if not load or not done:
         raise RuntimeError("measurement phase lacks boundary resource samples")
+    end = [dict(node) for node in done[0]["nodes"]]
     seconds = result["result"]["seconds"]
     for i, node in enumerate(end):
         node["steady"] = {k: statistics.median(s["nodes"][i][k] for s in load[len(load)//2:])
@@ -551,6 +714,8 @@ def options():
             p.error("NATS needs the pinned Linux amd64 binary from sh orchestration/fetch-nats.sh")
     if opts.reserve_gib < 1 or opts.rounds <= 0 or opts.timeout <= 0:
         p.error("reserve, rounds and timeout must be positive")
+    if opts.port < 1024 or opts.port > 65493:
+        p.error("base port must leave room for broker and replica listeners")
     if not re.fullmatch("[a-z][a-z0-9]{0,23}", opts.namespace):
         p.error("namespace must be lowercase ASCII alphanumeric, starting with a letter")
     if opts.out.exists():
@@ -583,8 +748,12 @@ def run(opts):
     row = {"schema": 1, "broker": opts.broker, "streams": opts.streams, "seed": opts.seed,
            "namespace": opts.namespace,
            "rounds": opts.rounds, "workers": opts.workers, "client_cpus": opts.client_cpus,
-           "precog_revision": opts.precog_revision, "platform": platform.uname()._asdict(),
-           "driver_sha256": sha256sum(opts.driver),
+           "precog_revision": opts.precog_revision if opts.broker == "precog" else None,
+           "platform": {k: v for k, v in platform.uname()._asdict().items() if k != "node"},
+           "cpu": json.loads(command("lscpu", "-J")),
+           "data_filesystem": command("findmnt", "-T", str(opts.data_root), "-n", "-o", "FSTYPE,OPTIONS"),
+           "driver_sha256": sha256sum(opts.driver), "runner_sha256": sha256sum(Path(__file__)),
+           "host_pressure_start": host_pressure(),
            "disk_free_start_bytes": disk_guard(opts.data_root, opts.reserve_gib, opts.docker_root)}
     if opts.broker == "precog":
         row["precog_binary_sha256"] = sha256sum(opts.precog_binary)
@@ -598,6 +767,10 @@ def run(opts):
         deployment = Deployment(opts, work)
         try:
             row.update(measure(deployment, opts, deployment.provision()))
+            if opts.broker == "robustmq":
+                deployment.verify_robustmq_inodes()
+            if opts.broker == "rabbitmq":
+                deployment.verify_rabbitmq_membership()
         except (OSError, RuntimeError, ValueError, KeyboardInterrupt, subprocess.TimeoutExpired) as exc:
             row["error"] = str(exc) or type(exc).__name__
         finally:
@@ -607,6 +780,7 @@ def run(opts):
             deployment.cleanup(row)
     row["disk_free_after_cleanup_bytes"] = min(shutil.disk_usage(p).free
                                                 for p in (opts.data_root, opts.docker_root))
+    row["host_pressure_after_cleanup"] = host_pressure()
     with opts.out.open("x") as out:
         json.dump(row, out, indent=2)
         out.write("\n")

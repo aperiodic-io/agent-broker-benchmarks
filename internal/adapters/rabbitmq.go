@@ -69,9 +69,7 @@ func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, 
 	return Target{
 		Writer: func(i int) bench.Publisher {
 			return writer(func(ctx context.Context, name string, ev workload.Event) error {
-				hash := fnv.New32a()
-				_, _ = hash.Write([]byte(name))
-				queue := queues[int(hash.Sum32()%uint32(len(queues)))]
+				queue := queues[queueIndex(name, len(queues))]
 				ack, err := channels[i].PublishWithDeferredConfirmWithContext(ctx, "", queue, true, false,
 					amqp.Publishing{DeliveryMode: amqp.Persistent, Body: ev.Payload})
 				if err != nil {
@@ -90,9 +88,64 @@ func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, 
 			})
 		},
 		Close: closeAll,
+		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+			channel, err := connections[0].Channel()
+			if err != nil {
+				return 0, err
+			}
+			defer channel.Close()
+			var total, count int
+			for i, queue := range queues {
+				if err := ctx.Err(); err != nil {
+					return count, err
+				}
+				info, err := channel.QueueInspect(queue)
+				if err != nil {
+					return count, err
+				}
+				total += info.Messages
+				delivery, ok, err := channel.Get(queue, false)
+				if err != nil {
+					return count, err
+				}
+				if !ok && info.Messages == 0 {
+					continue
+				}
+				if !ok {
+					return count, fmt.Errorf("RabbitMQ queue %s had no readable messages", queue)
+				}
+				if err := verifyQueuePayload(cfg, i, len(queues), delivery.Body); err != nil {
+					return count, err
+				}
+				count++
+			}
+			if total != cfg.Streams*expectedEvents(cfg) {
+				return count, fmt.Errorf("RabbitMQ queues hold %d messages, expected %d",
+					total, cfg.Streams*expectedEvents(cfg))
+			}
+			return count, nil
+		},
 		Evidence: map[string]any{"api": "AMQP 0-9-1 persistent publish and confirm",
 			"quorum_queues": len(queues), "members_per_queue": 3, "stable_copies": 2},
 	}, nil
+}
+
+func queueIndex(name string, count int) int {
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(name))
+	return int(hash.Sum32() % uint32(count))
+}
+
+func verifyQueuePayload(cfg bench.Config, index, queues int, payload []byte) error {
+	stream, seq, err := payloadIdentity(payload)
+	if err != nil {
+		return err
+	}
+	name := workload.Name(cfg.Namespace, stream)
+	if queueIndex(name, queues) != index || seq != 0 {
+		return fmt.Errorf("unexpected queue %d head for %s at sequence %d", index, name, seq)
+	}
+	return verifyReadback(cfg, name, payload)
 }
 
 func dialRabbitMQ(ctx context.Context, address string) (*amqp.Connection, error) {

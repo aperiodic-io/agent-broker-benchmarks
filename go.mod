@@ -3,6 +3,7 @@ module github.com/aperiodic-io/agent-broker-benchmarks
 go 1.26.2
 
 require (
+	github.com/Azure/go-amqp v1.7.0
 	github.com/apache/iggy/foreign/go v0.9.0
 	github.com/apache/pulsar-client-go v0.21.0
 	github.com/aperiodic-io/precog-client/go v0.0.0-20261126151949-4651be601809

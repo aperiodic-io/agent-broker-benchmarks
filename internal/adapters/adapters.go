@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ type Target struct {
 	Writer   func(int) bench.Publisher
 	Close    func()
 	Evidence map[string]any
+	Verify   func(context.Context, bench.Config) (int, error)
 }
 
 type writer func(context.Context, string, workload.Event) error
@@ -40,9 +42,9 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 	switch broker {
 	case "nats":
 		return openNATS(ctx, nodes, namespace)
-	case "redis":
+	case "redis", "valkey":
 		return openRedis(ctx, nodes, workers)
-	case "redpanda", "kafka":
+	case "redpanda", "kafka", "robustmq":
 		return openKafka(ctx, broker, nodes, namespace)
 	case "precog":
 		return openPrecog(nodes, token)
@@ -52,6 +54,8 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 		return openRabbitMQ(ctx, nodes, namespace, token, workers)
 	case "pulsar":
 		return openPulsar(ctx, nodes, namespace)
+	case "artemis":
+		return openArtemis(ctx, nodes)
 	default:
 		return Target{}, fmt.Errorf("%s has no qualified adapter", broker)
 	}
@@ -96,6 +100,9 @@ func openNATS(ctx context.Context, nodes []string, namespace string) (Target, er
 			})
 		},
 		Close: conn.Close,
+		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+			return verifyNATS(ctx, stream, cfg)
+		},
 		Evidence: map[string]any{"api": "JetStream publish ack", "stream": info.Config.Name,
 			"storage": "file", "replicas": info.Config.Replicas, "required_server_setting": "sync_interval=always"},
 	}, nil
@@ -123,6 +130,11 @@ func openRedis(ctx context.Context, nodes []string, workers int) (Target, error)
 		if err != nil || values["appendonly"] != "yes" || values["appendfsync"] != "always" {
 			closeAll()
 			return Target{}, fmt.Errorf("Redis node %d requires appendonly yes and appendfsync always: %v %w", i, values, err)
+		}
+		values, err = cl.ConfigGet(ctx, "no-appendfsync-on-rewrite").Result()
+		if err != nil || values["no-appendfsync-on-rewrite"] != "no" {
+			closeAll()
+			return Target{}, fmt.Errorf("AOF node %d can bypass fsync during rewrite: %v %w", i, values, err)
 		}
 		info, err := cl.Info(ctx, "replication").Result()
 		if err != nil || (i == 0 && !strings.Contains(info, "connected_slaves:2\r\n")) ||
@@ -156,6 +168,9 @@ func openRedis(ctx context.Context, nodes []string, workers int) (Target, error)
 			})
 		},
 		Close: closeAll,
+		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+			return verifyRedis(ctx, clients[0], cfg)
+		},
 		Evidence: map[string]any{"api": "XADD then WAITAOF on the same connection", "local_fsync": 1,
 			"replica_fsync": 1, "servers": 3, "appendfsync": "always"},
 	}, nil
@@ -170,11 +185,19 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 	admin := kadm.NewClient(cl)
 	topic := "agent-" + namespace
 	cfg := map[string]*string{"retention.ms": stringPtr("-1")}
-	if broker == "redpanda" {
+	switch broker {
+	case "redpanda":
 		cfg["write.caching"] = stringPtr("false")
-	} else {
+	case "kafka":
 		cfg["min.insync.replicas"] = stringPtr("2")
 		cfg["flush.messages"] = stringPtr("1")
+	case "robustmq":
+		cfg["min.insync.replicas"] = stringPtr("2")
+	}
+	// A broker may open its listener before the metadata quorum elects a controller.
+	if _, err := waitKafkaCluster(ctx, admin, ""); err != nil {
+		cl.Close()
+		return Target{}, err
 	}
 	if _, err := admin.CreateTopic(ctx, 12, 3, cfg, topic); err != nil {
 		cl.Close()
@@ -197,16 +220,15 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 			return Target{}, fmt.Errorf("%s topic %s=%q, expected %q", broker, key, values[key], *value)
 		}
 	}
-	details, err := admin.ListTopics(ctx, topic)
-	if err != nil || len(details[topic].Partitions) != 12 {
+	initialLeaders, err := waitKafkaCluster(ctx, admin, topic)
+	if err != nil {
 		cl.Close()
-		return Target{}, fmt.Errorf("%s topic partition metadata: %w", broker, err)
+		return Target{}, err
 	}
-	for _, part := range details[topic].Partitions {
-		if len(part.Replicas) != 3 || len(part.ISR) < 2 || part.Err != nil {
-			cl.Close()
-			return Target{}, fmt.Errorf("%s partition not ready: %+v", broker, part)
-		}
+	evidence := map[string]any{"acks": "all", "partitions": 12, "replicas": 3,
+		"minimum_stable_copies": 2, "topic": topic, "topic_config": cfg, "partition_leaders": initialLeaders}
+	if broker == "robustmq" {
+		evidence["required_storage"] = "ext4 synchronous inodes"
 	}
 	return Target{
 		Writer: func(_ int) bench.Publisher {
@@ -215,9 +237,59 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 			})
 		},
 		Close: cl.Close,
-		Evidence: map[string]any{"acks": "all", "partitions": 12, "replicas": 3,
-			"minimum_stable_copies": 2, "topic": topic, "topic_config": cfg},
+		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+			if broker == "robustmq" {
+				observed, err := waitKafkaCluster(ctx, admin, topic)
+				if err != nil {
+					return 0, err
+				}
+				if !maps.Equal(initialLeaders, observed) {
+					return 0, errors.New("RobustMQ partition leadership changed; its forwarding path weakens acks=all")
+				}
+				evidence["partition_leaders_after"] = observed
+			}
+			return verifyKafka(ctx, admin, nodes, topic, cfg)
+		},
+		Evidence: evidence,
 	}, nil
+}
+
+type partitionLeader struct {
+	Broker int32 `json:"broker"`
+	Epoch  int32 `json:"epoch"`
+}
+
+func waitKafkaCluster(ctx context.Context, admin *kadm.Client, topic string) (map[int32]partitionLeader, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if topic == "" {
+			brokers, err := admin.ListBrokers(ctx)
+			if err == nil && len(brokers) == 3 {
+				return nil, nil
+			}
+		} else {
+			details, err := admin.ListTopics(ctx, topic)
+			if err == nil && len(details[topic].Partitions) == 12 {
+				leaders := map[int32]partitionLeader{}
+				for id, part := range details[topic].Partitions {
+					if len(part.Replicas) == 3 && len(part.ISR) == 3 && part.Err == nil && part.Leader >= 0 {
+						leaders[id] = partitionLeader{Broker: part.Leader, Epoch: part.LeaderEpoch}
+					}
+				}
+				if len(leaders) == 12 {
+					return leaders, nil
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("Kafka protocol cluster lacks three live replicas for %q: %w", topic, ctx.Err())
+		case <-tick.C:
+		}
+	}
 }
 
 func stringPtr(s string) *string { return &s }
@@ -249,6 +321,9 @@ func openPrecog(nodes []string, token string) (Target, error) {
 			})
 		},
 		Close: func() { _ = cl.Close() },
+		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+			return verifyPrecog(ctx, cl, cfg)
+		},
 		Evidence: map[string]any{"api": "Producer.Sync", "stable_copies": 2, "storage_nodes": 3,
 			"required_server_setting": "flush_delay_ms=0"},
 	}, nil

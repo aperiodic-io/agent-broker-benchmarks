@@ -34,7 +34,18 @@ func openPulsar(ctx context.Context, nodes []string, namespace string) (Target, 
 	if persistence.Ensemble != 3 || persistence.Write != 3 || persistence.Ack != 2 {
 		return Target{}, fmt.Errorf("Pulsar BookKeeper persistence must be 3/3/2, got %+v", persistence)
 	}
+	var retention struct {
+		Minutes   int `json:"retentionTimeInMinutes"`
+		Megabytes int `json:"retentionSizeInMB"`
+	}
+	if err := pulsarAdmin(ctx, http.MethodGet, admin+"/namespaces/public/default/retention", "", &retention); err != nil {
+		return Target{}, err
+	}
+	if retention.Minutes != -1 || retention.Megabytes != -1 {
+		return Target{}, fmt.Errorf("Pulsar requires no automatic retention cutoff, got %+v", retention)
+	}
 	topic := "agent-" + namespace
+	topicAddress := "persistent://public/default/" + topic
 	path := admin + "/persistent/public/default/" + topic + "/partitions"
 	if err := pulsarAdmin(ctx, http.MethodPut, path, "12", nil); err != nil {
 		return Target{}, err
@@ -54,7 +65,7 @@ func openPulsar(ctx context.Context, nodes []string, namespace string) (Target, 
 	if err != nil {
 		return Target{}, err
 	}
-	producer, err := cl.CreateProducer(pulsar.ProducerOptions{Topic: "persistent://public/default/" + topic,
+	producer, err := cl.CreateProducer(pulsar.ProducerOptions{Topic: topicAddress,
 		DisableBatching: true, CompressionType: pulsar.NoCompression, SendTimeout: 20 * time.Second})
 	if err != nil {
 		cl.Close()
@@ -74,10 +85,53 @@ func openPulsar(ctx context.Context, nodes []string, namespace string) (Target, 
 			producer.Close()
 			cl.Close()
 		},
+		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+			return verifyPulsar(ctx, cl, topicAddress, metadata.Partitions, cfg)
+		},
 		Evidence: map[string]any{"api": "Pulsar persistent producer receipt", "partitions": metadata.Partitions,
 			"bookkeeper_ensemble": persistence.Ensemble, "bookkeeper_write_quorum": persistence.Write,
-			"bookkeeper_ack_quorum": persistence.Ack, "required_bookie_setting": "journalSyncData=true"},
+			"bookkeeper_ack_quorum": persistence.Ack, "required_bookie_setting": "journalSyncData=true",
+			"retention_time_in_minutes": retention.Minutes, "retention_size_in_mb": retention.Megabytes},
 	}, nil
+}
+
+func verifyPulsar(ctx context.Context, client pulsar.Client, topic string, partitions int, cfg bench.Config) (int, error) {
+	count := 0
+	for i := 0; i < partitions; i++ {
+		reader, err := client.CreateReader(pulsar.ReaderOptions{
+			Topic: fmt.Sprintf("%s-partition-%d", topic, i), StartMessageID: pulsar.LatestMessageID(),
+			StartMessageIDInclusive: true, ReceiverQueueSize: 1,
+		})
+		if err != nil {
+			return count, err
+		}
+		err = func() error {
+			defer reader.Close()
+			last, err := reader.GetLastMessageID()
+			if err != nil || last.EntryID() < 0 {
+				return err
+			}
+			got, err := reader.Next(ctx)
+			if err != nil {
+				return err
+			}
+			if got.ID().LedgerID() != last.LedgerID() || got.ID().EntryID() != last.EntryID() {
+				return fmt.Errorf("Pulsar partition %d tail readback differs from the last message ID", i)
+			}
+			if err := verifyReadback(cfg, got.Key(), got.Payload()); err != nil {
+				return err
+			}
+			count++
+			return nil
+		}()
+		if err != nil {
+			return count, err
+		}
+	}
+	if count == 0 {
+		return count, fmt.Errorf("Pulsar readback found no published messages")
+	}
+	return count, nil
 }
 
 func pulsarAdmin(ctx context.Context, method, address, body string, out any) error {

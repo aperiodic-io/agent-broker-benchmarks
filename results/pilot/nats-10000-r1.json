@@ -1,0 +1,1151 @@
+{
+  "schema": 1,
+  "broker": "nats",
+  "streams": 10000,
+  "seed": 20261128,
+  "namespace": "bench",
+  "rounds": 14,
+  "workers": 128,
+  "client_cpus": "8-11",
+  "precog_revision": "f96ff205e40861819e073a52d857caa48842a544",
+  "platform": {
+    "system": "Linux",
+    "release": "6.8.0-142-generic",
+    "version": "#142-Ubuntu SMP PREEMPT_DYNAMIC Wed Sep  2 14:24:27 UTC 2026",
+    "machine": "x86_64",
+    "processor": "x86_64"
+  },
+  "driver_sha256": "e65c71a5115421b4460662a1a320c8ba77b43d5630bbfaffb818b4fda48204ed",
+  "disk_free_start_bytes": 28927627264,
+  "nats_revision": "v2.15.4-RC.1",
+  "nats_binary_sha256": "e30e37238fb6e8b3ed1a43bfe20c6230e6dafc7220afac32722a1095bb785e84",
+  "evidence": {
+    "api": "JetStream publish ack",
+    "replicas": 3,
+    "required_server_setting": "sync_interval=always",
+    "storage": "file",
+    "stream": "agent_bench"
+  },
+  "result": {
+    "namespace": "bench",
+    "streams": 10000,
+    "workers": 128,
+    "rounds": 14,
+    "seed": 20261128,
+    "workload": "agent-episode-v1",
+    "primed": 20000,
+    "prime_seconds": 1.37695342,
+    "events": 140000,
+    "payload_bytes": 385671869,
+    "seconds": 13.417229298,
+    "events_per_second": 10434.345041779132,
+    "payload_mib_per_second": 27.41291423561805,
+    "ack_latency_ms": {
+      "max": 44.821483,
+      "p50": 10.615018,
+      "p95": 22.577729,
+      "p99": 31.221523,
+      "p999": 41.12604
+    },
+    "event_kinds": {
+      "assistant.message": {
+        "events": 10000,
+        "bytes": 17711535
+      },
+      "checkpoint": {
+        "events": 10000,
+        "bytes": 23765054
+      },
+      "model.delta": {
+        "events": 40000,
+        "bytes": 26098636
+      },
+      "model.request": {
+        "events": 40000,
+        "bytes": 195955101
+      },
+      "tool.call": {
+        "events": 20000,
+        "bytes": 2854031
+      },
+      "tool.result": {
+        "events": 20000,
+        "bytes": 119287512
+      }
+    }
+  },
+  "type": "result",
+  "resources": [
+    {
+      "cpu_us": 10223258,
+      "anon_mib": 76.90625,
+      "file_mib": 390.73046875,
+      "charged_mib": 480.34765625,
+      "peak_mib": 481.49609375,
+      "oom_kills": 0,
+      "steady": {
+        "anon_mib": 71.986328125,
+        "file_mib": 292.2578125,
+        "charged_mib": 373.298828125
+      },
+      "cpu_cores_average": 0.6825196019691665
+    },
+    {
+      "cpu_us": 10496724,
+      "anon_mib": 77.01953125,
+      "file_mib": 386.578125,
+      "charged_mib": 475.9375,
+      "peak_mib": 480.20703125,
+      "oom_kills": 0,
+      "steady": {
+        "anon_mib": 76.171875,
+        "file_mib": 293.9609375,
+        "charged_mib": 380.56640625
+      },
+      "cpu_cores_average": 0.705617664401937
+    },
+    {
+      "cpu_us": 5641966,
+      "anon_mib": 71.2578125,
+      "file_mib": 388.77734375,
+      "charged_mib": 472.53125,
+      "peak_mib": 473.23828125,
+      "oom_kills": 0,
+      "steady": {
+        "anon_mib": 66.130859375,
+        "file_mib": 295.966796875,
+        "charged_mib": 367.623046875
+      },
+      "cpu_cores_average": 0.38490405770808495
+    }
+  ],
+  "samples": [
+    {
+      "seconds": 0.0016689468175172806,
+      "phase": "prepare",
+      "nodes": [
+        {
+          "cpu_us": 113096,
+          "anon_mib": 3.66015625,
+          "file_mib": 0.03515625,
+          "charged_mib": 4.23046875,
+          "peak_mib": 4.953125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 91797,
+          "anon_mib": 3.703125,
+          "file_mib": 0.03125,
+          "charged_mib": 4.27734375,
+          "peak_mib": 5.03125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 98019,
+          "anon_mib": 3.51953125,
+          "file_mib": 0.03125,
+          "charged_mib": 4.078125,
+          "peak_mib": 4.9765625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 0.6225318368524313,
+      "phase": "prime",
+      "nodes": [
+        {
+          "cpu_us": 475377,
+          "anon_mib": 17.69921875,
+          "file_mib": 3.5,
+          "charged_mib": 22.64453125,
+          "peak_mib": 23.39453125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 464072,
+          "anon_mib": 18.66015625,
+          "file_mib": 3.51171875,
+          "charged_mib": 23.609375,
+          "peak_mib": 23.87109375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 297945,
+          "anon_mib": 14.7734375,
+          "file_mib": 3.49609375,
+          "charged_mib": 19.2265625,
+          "peak_mib": 19.4765625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 1.1248947158455849,
+      "phase": "prime",
+      "nodes": [
+        {
+          "cpu_us": 822378,
+          "anon_mib": 36.59375,
+          "file_mib": 12.2265625,
+          "charged_mib": 50.9140625,
+          "peak_mib": 51.078125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 795189,
+          "anon_mib": 39.49609375,
+          "file_mib": 12.29296875,
+          "charged_mib": 55.42578125,
+          "peak_mib": 56.21875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 351050,
+          "anon_mib": 17.390625,
+          "file_mib": 4.53515625,
+          "charged_mib": 22.67578125,
+          "peak_mib": 22.8203125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 1.498959768563509,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 1065157,
+          "anon_mib": 44.765625,
+          "file_mib": 11.6953125,
+          "charged_mib": 57.984375,
+          "peak_mib": 62.0546875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1028992,
+          "anon_mib": 49.9453125,
+          "file_mib": 11.6953125,
+          "charged_mib": 63.16796875,
+          "peak_mib": 66.92578125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 477467,
+          "anon_mib": 35.3828125,
+          "file_mib": 11.4140625,
+          "charged_mib": 48.0,
+          "peak_mib": 48.05078125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 1.7512352680787444,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 1245260,
+          "anon_mib": 45.3125,
+          "file_mib": 22.9765625,
+          "charged_mib": 70.84375,
+          "peak_mib": 76.203125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1203760,
+          "anon_mib": 56.95703125,
+          "file_mib": 23.29296875,
+          "charged_mib": 82.46875,
+          "peak_mib": 83.35546875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 556143,
+          "anon_mib": 50.984375,
+          "file_mib": 16.734375,
+          "charged_mib": 68.99609375,
+          "peak_mib": 69.65234375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 2.2533885333687067,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 1589625,
+          "anon_mib": 55.4453125,
+          "file_mib": 45.34375,
+          "charged_mib": 104.2109375,
+          "peak_mib": 104.296875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1558038,
+          "anon_mib": 61.48046875,
+          "file_mib": 44.515625,
+          "charged_mib": 108.125,
+          "peak_mib": 108.78125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 737941,
+          "anon_mib": 71.3671875,
+          "file_mib": 36.77734375,
+          "charged_mib": 110.04296875,
+          "peak_mib": 110.3359375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 2.755209087394178,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 1904321,
+          "anon_mib": 56.08984375,
+          "file_mib": 64.5546875,
+          "charged_mib": 123.39453125,
+          "peak_mib": 124.3125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1891445,
+          "anon_mib": 63.5,
+          "file_mib": 65.26953125,
+          "charged_mib": 131.64453125,
+          "peak_mib": 132.0078125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 911040,
+          "anon_mib": 88.765625,
+          "file_mib": 66.9765625,
+          "charged_mib": 158.79296875,
+          "peak_mib": 159.03125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 3.2575231147930026,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 2230089,
+          "anon_mib": 55.2578125,
+          "file_mib": 67.0703125,
+          "charged_mib": 125.73046875,
+          "peak_mib": 126.5,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2219502,
+          "anon_mib": 46.90625,
+          "file_mib": 67.52734375,
+          "charged_mib": 117.76171875,
+          "peak_mib": 133.51171875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1106027,
+          "anon_mib": 97.390625,
+          "file_mib": 89.24609375,
+          "charged_mib": 190.54296875,
+          "peak_mib": 190.75390625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 3.759713551029563,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 2549619,
+          "anon_mib": 55.15625,
+          "file_mib": 73.171875,
+          "charged_mib": 132.18359375,
+          "peak_mib": 132.796875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2538842,
+          "anon_mib": 48.17578125,
+          "file_mib": 73.55078125,
+          "charged_mib": 124.9609375,
+          "peak_mib": 133.51171875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1280720,
+          "anon_mib": 105.8671875,
+          "file_mib": 70.6640625,
+          "charged_mib": 179.70703125,
+          "peak_mib": 191.58984375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 4.261920327320695,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 2883122,
+          "anon_mib": 55.72265625,
+          "file_mib": 73.83984375,
+          "charged_mib": 133.07421875,
+          "peak_mib": 133.31640625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2878304,
+          "anon_mib": 56.796875,
+          "file_mib": 75.2421875,
+          "charged_mib": 135.30078125,
+          "peak_mib": 135.63671875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1465119,
+          "anon_mib": 106.1171875,
+          "file_mib": 72.35546875,
+          "charged_mib": 181.70703125,
+          "peak_mib": 191.58984375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 4.763956164009869,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 3251218,
+          "anon_mib": 63.375,
+          "file_mib": 102.76953125,
+          "charged_mib": 170.48828125,
+          "peak_mib": 171.6875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 3293404,
+          "anon_mib": 62.0859375,
+          "file_mib": 101.75,
+          "charged_mib": 168.2890625,
+          "peak_mib": 168.546875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1669634,
+          "anon_mib": 61.51171875,
+          "file_mib": 100.39453125,
+          "charged_mib": 165.8515625,
+          "peak_mib": 199.9375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 5.266203886829317,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 3641447,
+          "anon_mib": 60.48828125,
+          "file_mib": 120.83203125,
+          "charged_mib": 186.41015625,
+          "peak_mib": 193.14453125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 3696007,
+          "anon_mib": 59.28125,
+          "file_mib": 121.94140625,
+          "charged_mib": 185.98828125,
+          "peak_mib": 193.37890625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 1887801,
+          "anon_mib": 56.4453125,
+          "file_mib": 126.703125,
+          "charged_mib": 187.81640625,
+          "peak_mib": 199.9375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 5.768269608728588,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 3973500,
+          "anon_mib": 63.8359375,
+          "file_mib": 141.7890625,
+          "charged_mib": 211.875,
+          "peak_mib": 214.25390625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4071891,
+          "anon_mib": 62.34765625,
+          "file_mib": 141.48828125,
+          "charged_mib": 209.0,
+          "peak_mib": 214.5,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2090667,
+          "anon_mib": 54.4140625,
+          "file_mib": 147.796875,
+          "charged_mib": 207.6875,
+          "peak_mib": 208.0859375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 6.270510909147561,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 4320535,
+          "anon_mib": 67.71875,
+          "file_mib": 165.76953125,
+          "charged_mib": 240.24609375,
+          "peak_mib": 240.24609375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4424211,
+          "anon_mib": 62.69921875,
+          "file_mib": 166.203125,
+          "charged_mib": 235.21484375,
+          "peak_mib": 235.5,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2294781,
+          "anon_mib": 62.1171875,
+          "file_mib": 162.90234375,
+          "charged_mib": 231.23828125,
+          "peak_mib": 232.5234375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 6.772549400106072,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 4650523,
+          "anon_mib": 65.78125,
+          "file_mib": 176.29296875,
+          "charged_mib": 248.07421875,
+          "peak_mib": 256.48828125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4760528,
+          "anon_mib": 70.453125,
+          "file_mib": 176.6875,
+          "charged_mib": 253.625,
+          "peak_mib": 254.03125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2501884,
+          "anon_mib": 65.00390625,
+          "file_mib": 173.7109375,
+          "charged_mib": 245.2421875,
+          "peak_mib": 256.28515625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 7.274439342319965,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 4976750,
+          "anon_mib": 63.4765625,
+          "file_mib": 177.9296875,
+          "charged_mib": 248.0859375,
+          "peak_mib": 256.48828125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5078979,
+          "anon_mib": 66.5234375,
+          "file_mib": 178.17578125,
+          "charged_mib": 251.30078125,
+          "peak_mib": 258.8984375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2652921,
+          "anon_mib": 65.1171875,
+          "file_mib": 183.41015625,
+          "charged_mib": 255.0625,
+          "peak_mib": 256.28515625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 7.776411769911647,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 5320455,
+          "anon_mib": 62.19921875,
+          "file_mib": 191.36328125,
+          "charged_mib": 260.25390625,
+          "peak_mib": 265.15234375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5404048,
+          "anon_mib": 64.15625,
+          "file_mib": 192.0234375,
+          "charged_mib": 262.8359375,
+          "peak_mib": 263.64453125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 2845085,
+          "anon_mib": 59.97265625,
+          "file_mib": 195.5390625,
+          "charged_mib": 262.23046875,
+          "peak_mib": 262.80078125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 8.27875305712223,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 5657488,
+          "anon_mib": 71.296875,
+          "file_mib": 209.60546875,
+          "charged_mib": 288.78515625,
+          "peak_mib": 289.140625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5766326,
+          "anon_mib": 67.79296875,
+          "file_mib": 202.19921875,
+          "charged_mib": 277.0234375,
+          "peak_mib": 285.09375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 3051085,
+          "anon_mib": 61.4921875,
+          "file_mib": 205.71484375,
+          "charged_mib": 274.3984375,
+          "peak_mib": 275.02734375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 8.781537665054202,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 6014738,
+          "anon_mib": 73.5625,
+          "file_mib": 224.125,
+          "charged_mib": 306.3125,
+          "peak_mib": 307.9765625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 6112459,
+          "anon_mib": 71.83203125,
+          "file_mib": 224.7421875,
+          "charged_mib": 304.25390625,
+          "peak_mib": 305.40234375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 3269228,
+          "anon_mib": 65.0234375,
+          "file_mib": 228.0703125,
+          "charged_mib": 301.0,
+          "peak_mib": 301.44140625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 9.283561568707228,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 6372722,
+          "anon_mib": 71.8359375,
+          "file_mib": 248.4296875,
+          "charged_mib": 329.0703125,
+          "peak_mib": 329.6328125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 6481928,
+          "anon_mib": 80.48828125,
+          "file_mib": 249.5625,
+          "charged_mib": 339.40234375,
+          "peak_mib": 339.40234375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 3499261,
+          "anon_mib": 68.28515625,
+          "file_mib": 243.34765625,
+          "charged_mib": 320.00390625,
+          "peak_mib": 326.86328125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 9.785626127384603,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 6691703,
+          "anon_mib": 72.84765625,
+          "file_mib": 252.6328125,
+          "charged_mib": 334.73828125,
+          "peak_mib": 340.0390625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 6782273,
+          "anon_mib": 80.6953125,
+          "file_mib": 254.64453125,
+          "charged_mib": 343.734375,
+          "peak_mib": 347.65625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 3704531,
+          "anon_mib": 62.92578125,
+          "file_mib": 255.0859375,
+          "charged_mib": 326.703125,
+          "peak_mib": 332.6328125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 10.288095405325294,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 7022954,
+          "anon_mib": 67.6875,
+          "file_mib": 261.30078125,
+          "charged_mib": 338.76171875,
+          "peak_mib": 340.0390625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 7134667,
+          "anon_mib": 67.44921875,
+          "file_mib": 263.31640625,
+          "charged_mib": 339.43359375,
+          "peak_mib": 347.65625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 3902071,
+          "anon_mib": 61.21484375,
+          "file_mib": 255.828125,
+          "charged_mib": 325.546875,
+          "peak_mib": 334.47265625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 10.791808472946286,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 7362278,
+          "anon_mib": 66.50390625,
+          "file_mib": 264.56640625,
+          "charged_mib": 340.25,
+          "peak_mib": 341.2734375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 7479311,
+          "anon_mib": 64.828125,
+          "file_mib": 258.65625,
+          "charged_mib": 332.29296875,
+          "peak_mib": 347.65625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4031966,
+          "anon_mib": 61.22265625,
+          "file_mib": 259.0859375,
+          "charged_mib": 329.1484375,
+          "peak_mib": 334.47265625,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 11.293570135720074,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 7723133,
+          "anon_mib": 70.640625,
+          "file_mib": 278.90625,
+          "charged_mib": 359.55078125,
+          "peak_mib": 365.0390625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 7880955,
+          "anon_mib": 77.828125,
+          "file_mib": 279.5234375,
+          "charged_mib": 367.37109375,
+          "peak_mib": 367.390625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4224674,
+          "anon_mib": 63.015625,
+          "file_mib": 281.46484375,
+          "charged_mib": 353.7578125,
+          "peak_mib": 354.14453125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 11.795923884958029,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 8092276,
+          "anon_mib": 70.94140625,
+          "file_mib": 305.609375,
+          "charged_mib": 387.046875,
+          "peak_mib": 387.51171875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 8296647,
+          "anon_mib": 75.3359375,
+          "file_mib": 308.3984375,
+          "charged_mib": 393.76171875,
+          "peak_mib": 394.3828125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4448543,
+          "anon_mib": 60.6328125,
+          "file_mib": 310.46875,
+          "charged_mib": 381.48828125,
+          "peak_mib": 381.734375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 12.298120602965355,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 8401929,
+          "anon_mib": 72.13671875,
+          "file_mib": 325.8359375,
+          "charged_mib": 409.0234375,
+          "peak_mib": 413.53125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 8653406,
+          "anon_mib": 75.20703125,
+          "file_mib": 327.32421875,
+          "charged_mib": 413.56640625,
+          "peak_mib": 416.5078125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4651826,
+          "anon_mib": 68.05078125,
+          "file_mib": 329.51171875,
+          "charged_mib": 408.29296875,
+          "peak_mib": 408.4375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 12.800853091292083,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 8731190,
+          "anon_mib": 77.703125,
+          "file_mib": 340.9609375,
+          "charged_mib": 430.81640625,
+          "peak_mib": 437.94921875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 8986288,
+          "anon_mib": 72.9765625,
+          "file_mib": 346.48828125,
+          "charged_mib": 430.70703125,
+          "peak_mib": 431.328125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 4830333,
+          "anon_mib": 77.03515625,
+          "file_mib": 347.03515625,
+          "charged_mib": 435.48046875,
+          "peak_mib": 435.96484375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 13.302847829647362,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 9083987,
+          "anon_mib": 79.05078125,
+          "file_mib": 362.3671875,
+          "charged_mib": 454.0,
+          "peak_mib": 457.6875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 9362822,
+          "anon_mib": 78.46484375,
+          "file_mib": 366.30859375,
+          "charged_mib": 456.875,
+          "peak_mib": 457.31640625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5011223,
+          "anon_mib": 74.79296875,
+          "file_mib": 360.4375,
+          "charged_mib": 447.1015625,
+          "peak_mib": 453.30859375,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 13.805010091513395,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 9448618,
+          "anon_mib": 71.27734375,
+          "file_mib": 367.22265625,
+          "charged_mib": 451.09765625,
+          "peak_mib": 462.46875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 9699125,
+          "anon_mib": 78.6171875,
+          "file_mib": 370.9609375,
+          "charged_mib": 461.89453125,
+          "peak_mib": 462.6640625,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5197365,
+          "anon_mib": 74.8125,
+          "file_mib": 373.26171875,
+          "charged_mib": 460.51171875,
+          "peak_mib": 460.7578125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 14.306994079612195,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 9794884,
+          "anon_mib": 75.78515625,
+          "file_mib": 375.45703125,
+          "charged_mib": 463.87890625,
+          "peak_mib": 468.60546875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 10066641,
+          "anon_mib": 77.0078125,
+          "file_mib": 379.23046875,
+          "charged_mib": 468.86328125,
+          "peak_mib": 469.0546875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5396372,
+          "anon_mib": 67.23828125,
+          "file_mib": 381.421875,
+          "charged_mib": 460.921875,
+          "peak_mib": 461.3125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 14.809143155813217,
+      "phase": "measure",
+      "nodes": [
+        {
+          "cpu_us": 10176324,
+          "anon_mib": 76.91015625,
+          "file_mib": 389.79296875,
+          "charged_mib": 479.57421875,
+          "peak_mib": 480.29296875,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 10429246,
+          "anon_mib": 77.01953125,
+          "file_mib": 385.703125,
+          "charged_mib": 475.328125,
+          "peak_mib": 480.20703125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5613084,
+          "anon_mib": 69.890625,
+          "file_mib": 387.8359375,
+          "charged_mib": 470.25390625,
+          "peak_mib": 472.8125,
+          "oom_kills": 0
+        }
+      ]
+    },
+    {
+      "seconds": 14.916251054033637,
+      "phase": "done",
+      "nodes": [
+        {
+          "cpu_us": 10222679,
+          "anon_mib": 76.90625,
+          "file_mib": 390.73046875,
+          "charged_mib": 480.8359375,
+          "peak_mib": 481.49609375,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 10496426,
+          "anon_mib": 77.01953125,
+          "file_mib": 386.578125,
+          "charged_mib": 476.44140625,
+          "peak_mib": 480.20703125,
+          "oom_kills": 0
+        },
+        {
+          "cpu_us": 5641813,
+          "anon_mib": 71.2578125,
+          "file_mib": 388.77734375,
+          "charged_mib": 472.75,
+          "peak_mib": 473.23828125,
+          "oom_kills": 0
+        }
+      ]
+    }
+  ],
+  "disk_free_floor_bytes": 27687915520,
+  "containers": [
+    {
+      "name": "agent-bench-8842683e42a9-0",
+      "image": "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_id": "sha256:cf7c9dcedc058a74762f2e1f01f6254e2376f3752452ddb347c1bb2a17618fd7",
+      "limits": {
+        "cpu.max": "200000 100000",
+        "memory.max": "8589934592",
+        "memory.swap.max": "0",
+        "cpuset.cpus.effective": "2-3"
+      },
+      "argv": [
+        "-c",
+        "/bench/node0.conf"
+      ],
+      "environment": {},
+      "entrypoint": "/bench/nats-server",
+      "security_opt": null,
+      "private_ip": null
+    },
+    {
+      "name": "agent-bench-8842683e42a9-1",
+      "image": "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_id": "sha256:cf7c9dcedc058a74762f2e1f01f6254e2376f3752452ddb347c1bb2a17618fd7",
+      "limits": {
+        "cpu.max": "200000 100000",
+        "memory.max": "8589934592",
+        "memory.swap.max": "0",
+        "cpuset.cpus.effective": "4-5"
+      },
+      "argv": [
+        "-c",
+        "/bench/node1.conf"
+      ],
+      "environment": {},
+      "entrypoint": "/bench/nats-server",
+      "security_opt": null,
+      "private_ip": null
+    },
+    {
+      "name": "agent-bench-8842683e42a9-2",
+      "image": "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+      "image_id": "sha256:cf7c9dcedc058a74762f2e1f01f6254e2376f3752452ddb347c1bb2a17618fd7",
+      "limits": {
+        "cpu.max": "200000 100000",
+        "memory.max": "8589934592",
+        "memory.swap.max": "0",
+        "cpuset.cpus.effective": "6-7"
+      },
+      "argv": [
+        "-c",
+        "/bench/node2.conf"
+      ],
+      "environment": {},
+      "entrypoint": "/bench/nats-server",
+      "security_opt": null,
+      "private_ip": null
+    }
+  ],
+  "configs": {
+    "node0.conf": "server_name: node0\nlisten: 127.0.0.1:27310\nhttp: 127.0.0.1:27330\njetstream { store_dir: \"/bench/data0\", sync_interval: always }\ncluster { name: agentbench, listen: 127.0.0.1:27320, routes: [nats://127.0.0.1:27321, nats://127.0.0.1:27322] }\n",
+    "node1.conf": "server_name: node1\nlisten: 127.0.0.1:27311\nhttp: 127.0.0.1:27331\njetstream { store_dir: \"/bench/data1\", sync_interval: always }\ncluster { name: agentbench, listen: 127.0.0.1:27321, routes: [nats://127.0.0.1:27320, nats://127.0.0.1:27322] }\n",
+    "node2.conf": "server_name: node2\nlisten: 127.0.0.1:27312\nhttp: 127.0.0.1:27332\njetstream { store_dir: \"/bench/data2\", sync_interval: always }\ncluster { name: agentbench, listen: 127.0.0.1:27322, routes: [nats://127.0.0.1:27320, nats://127.0.0.1:27321] }\n"
+  },
+  "readiness": {},
+  "disk_free_after_cleanup_bytes": 28927520768
+}

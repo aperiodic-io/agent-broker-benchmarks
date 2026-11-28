@@ -42,6 +42,29 @@ Throughput includes generation, normal client processing and draining requests.
 Linux cgroup v2 sampling records per-node CPU, anonymous memory, file cache, charged
 memory, kernel peak charged memory and OOM counts. Each node has a dedicated two-CPU
 cpuset, a two-CPU quota, 8 GiB memory and no swap. Client CPUs are separate. Charged
-memory includes page cache. Publish elapsed time, event counts, payload sizes, CPU
+memory includes page cache. Peak covers startup through the end of the timed phase.
+The steady memory estimate uses the median of samples from the second half of the
+timed phase. Publish elapsed time, event counts, payload sizes, CPU
 and memory snapshots, runtime environment and all unsuccessful cells. Never use an
 OOM-truncated or storage-budget-truncated result as throughput data.
+
+The runner captures host CPU, I/O and memory pressure around each run. The broker
+and client cpusets do not reserve those cores against unrelated host work. Use an
+otherwise idle machine for comparisons and retain the pressure data with the results.
+
+## Readback and scope
+
+After timing, the driver verifies regenerated payload bytes. Precog replays all
+events on evenly spaced sampled streams. JetStream checks total messages and the
+first and last messages by sampled subject. Redis and Valkey check sampled stream
+lengths and the first and last payload. Kafka-compatible and partitioned logs
+sample partition tails. RabbitMQ checks total queue depth and samples queue heads.
+Artemis samples queue heads on the source and both mirror targets. These checks
+exercise the live API. They run outside the measured interval.
+
+Kafka, Redpanda, Iggy, RobustMQ and Pulsar share twelve physical partitions keyed
+by the logical stream identifier. RabbitMQ and Artemis use twelve keyed queue
+buckets. Those layouts model shared durable ingress. Redis and Valkey store one
+stream key per session. JetStream provides per-subject lookup on one file-backed
+stream. Precog provides native per-session replay. Keep these API differences
+with the timing results when choosing a system for independent agent streams.
