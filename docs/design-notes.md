@@ -58,6 +58,13 @@ numbers require a fresh run. [JetStream sync settings](https://github.com/nats-i
    writers, gaps, epochs or repair. If cold misses dominate, test an authoritative
    negative filter with checkpoint and recovery tests for false negatives.
    [Precog summary source](https://github.com/aperiodic-io/precog/blob/f96ff205e40861819e073a52d857caa48842a544/crates/mesh/src/summary.rs)
+5. **Measure prefix reuse as a separate storage optimization.** The calibration
+   corpus spends about 19.4 MB on 4,000 model requests. It deliberately repeats a
+   session prefix around smaller turn-specific input. Run the same logical payloads
+   through Precog's context extents, then compare stored and replicated bytes,
+   compression CPU, and replay latency. Keep shared extents readable through
+   retention, replica repair, and restart. [Precog session log plan](https://github.com/aperiodic-io/precog/blob/f96ff205e40861819e073a52d857caa48842a544/docs/SESSION-LOG.md) ·
+   [Corpus calibration](workload.md#reproduce-the-calibration)
 
 The ingestion matrix can test the storage effects of those ideas. It cannot
 attribute an ingestion result to live fan-out, session churn, failover, or retention.
