@@ -1,12 +1,17 @@
 import unittest
 
-from audit import audit_row
+from audit import audit_row, durability_evidence
 from run import BUDGET
 
 
 class Audit(unittest.TestCase):
     def test_disk_aborted_rows_keep_their_error(self):
         self.assertEqual(audit_row({"error": "disk reserve"}, "nats", 100, 22), ["disk reserve"])
+
+    def test_live_sync_and_leader_checks_are_required_for_publication(self):
+        self.assertIn("sync", " ".join(durability_evidence({"readiness": {"jetstream": [{}] * 3}}, "nats")))
+        incomplete = {"evidence": {"partition_leaders": {}, "partition_leaders_after": {}}}
+        self.assertIn("leaders", " ".join(durability_evidence(incomplete, "robustmq")))
 
     def test_rejects_wrong_resource_limits_and_missing_readback(self):
         row = {"broker": "nats", "streams": 100, "seed": 22, "workers": 128, "rounds": 14,

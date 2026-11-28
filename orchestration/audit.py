@@ -8,6 +8,49 @@ from pathlib import Path
 from run import BUDGET, cpu_set, verify_budget
 
 
+def durability_evidence(row, broker):
+    evidence = row.get("evidence", {})
+    readiness = row.get("readiness", {})
+    topic_config = evidence.get("topic_config", {})
+    if broker == "nats":
+        nodes = readiness.get("jetstream", [])
+        if len(nodes) != 3 or any(c.get("sync_always") is not True for c in nodes):
+            return ["missing live JetStream sync_always on all three nodes"]
+    elif broker == "robustmq":
+        leaders = evidence.get("partition_leaders", {})
+        if (len(leaders) != 12 or leaders != evidence.get("partition_leaders_after")
+                or any(p["epoch"] < 0 for p in leaders.values())):
+            return ["missing or unstable live RobustMQ partition leaders and epochs"]
+        inodes = readiness.get("ext4_sync_inode_files_per_node", [])
+        if len(inodes) != 3 or min(inodes) <= 0 or topic_config.get("min.insync.replicas") != "2":
+            return ["missing RobustMQ stable-storage and minimum ISR evidence"]
+    elif broker == "redpanda":
+        if (topic_config.get("write.caching") != "false" or
+                not all("--unsafe-bypass-fsync=false" in n["argv"] for n in row.get("containers", []))):
+            return ["missing live Redpanda write caching and fsync settings"]
+    elif broker == "kafka":
+        if topic_config.get("flush.messages") != "1" or topic_config.get("min.insync.replicas") != "2":
+            return ["missing live Kafka flush threshold or minimum ISR"]
+    elif broker in ("redis", "valkey"):
+        if (readiness.get("online_replicas") != 2 or evidence.get("appendfsync") != "always"
+                or evidence.get("replica_fsync") != 1 or evidence.get("local_fsync") != 1):
+            return ["missing Redis-compatible two-copy AOF barrier"]
+    elif broker == "iggy":
+        if evidence.get("durability") != "persisted" or len(evidence.get("members", [])) != 3:
+            return ["missing live Iggy persisted mode or roster"]
+    elif broker == "pulsar":
+        keys = ("bookkeeper_ensemble", "bookkeeper_write_quorum", "bookkeeper_ack_quorum")
+        if [evidence.get(k) for k in keys] != [3, 3, 2] or len(readiness.get("brokers", [])) != 3:
+            return ["missing live Pulsar durable ensemble"]
+    elif broker == "rabbitmq":
+        queues = readiness.get("quorum_queues", [])
+        if len(queues) != 12 or any(len(q.get("members", [])) != 3 for q in queues):
+            return ["missing RabbitMQ quorum membership"]
+    elif broker == "artemis" and evidence.get("mirrors_read_back") != 2:
+        return ["missing independent readback on both Artemis mirrors"]
+    return []
+
+
 def audit_row(row, broker, streams, seed):
     if "error" in row:
         return [row["error"]]
@@ -49,7 +92,7 @@ def audit_row(row, broker, streams, seed):
     for key in ("driver_sha256", "runner_sha256"):
         if len(row.get(key, "")) != 64:
             problems.append(f"missing {key}")
-    return problems
+    return problems + durability_evidence(row, broker)
 
 
 def audit(directory):
