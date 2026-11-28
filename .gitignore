@@ -1,0 +1,4 @@
+/bin/
+/results/local/
+__pycache__/
+*.pyc

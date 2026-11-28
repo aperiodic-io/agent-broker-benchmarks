@@ -1,0 +1,244 @@
+// Package adapters implements the write completion contracts admitted by the benchmark.
+package adapters
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	precog "github.com/aperiodic-io/precog-client/go"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/redis/go-redis/v9"
+	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/bench"
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/workload"
+)
+
+type Target struct {
+	Writer   func(int) bench.Publisher
+	Close    func()
+	Evidence map[string]any
+}
+
+type writer func(context.Context, string, workload.Event) error
+
+func (f writer) Append(ctx context.Context, name string, event workload.Event) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return f(ctx, name, event)
+}
+
+func Open(ctx context.Context, broker string, nodes []string, namespace, token string, workers int) (Target, error) {
+	if len(nodes) != 3 {
+		return Target{}, errors.New("three broker endpoints are required")
+	}
+	switch broker {
+	case "nats":
+		return openNATS(ctx, nodes, namespace)
+	case "redis":
+		return openRedis(ctx, nodes, workers)
+	case "redpanda", "kafka":
+		return openKafka(ctx, broker, nodes, namespace)
+	case "precog":
+		return openPrecog(nodes, token)
+	default:
+		return Target{}, fmt.Errorf("%s has no qualified adapter", broker)
+	}
+}
+
+func openNATS(ctx context.Context, nodes []string, namespace string) (Target, error) {
+	conn, err := nats.Connect(strings.Join(nodes, ","), nats.NoReconnect(), nats.Timeout(3*time.Second))
+	if err != nil {
+		return Target{}, err
+	}
+	js, err := jetstream.New(conn)
+	if err != nil {
+		conn.Close()
+		return Target{}, err
+	}
+	stream, err := js.CreateStream(ctx, jetstream.StreamConfig{
+		Name: "agent_" + namespace, Subjects: []string{"agent." + namespace + ".>"},
+		Storage: jetstream.FileStorage, Replicas: 3, Discard: jetstream.DiscardNew,
+	})
+	if err != nil {
+		conn.Close()
+		return Target{}, err
+	}
+	info, err := stream.Info(ctx)
+	if err != nil {
+		conn.Close()
+		return Target{}, err
+	}
+	if info.Config.Replicas != 3 || info.Config.Storage != jetstream.FileStorage ||
+		info.Cluster == nil || len(info.Cluster.Replicas) != 2 {
+		conn.Close()
+		return Target{}, errors.New("expected a three-member file stream")
+	}
+	return Target{
+		Writer: func(_ int) bench.Publisher {
+			return writer(func(ctx context.Context, name string, ev workload.Event) error {
+				ack, err := js.Publish(ctx, name, ev.Payload, jetstream.WithRetryAttempts(0))
+				if err == nil && (ack.Duplicate || ack.Stream != info.Config.Name || ack.Sequence == 0) {
+					return fmt.Errorf("unexpected JetStream ack %+v", ack)
+				}
+				return err
+			})
+		},
+		Close: conn.Close,
+		Evidence: map[string]any{"api": "JetStream publish ack", "stream": info.Config.Name,
+			"storage": "file", "replicas": info.Config.Replicas, "required_server_setting": "sync_interval=always"},
+	}, nil
+}
+
+func openRedis(ctx context.Context, nodes []string, workers int) (Target, error) {
+	clients := make([]*redis.Client, len(nodes))
+	for i, addr := range nodes {
+		clients[i] = redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1, PoolSize: workers + 4,
+			ContextTimeoutEnabled: true, ReadTimeout: 30 * time.Second})
+	}
+	conns := make([]*redis.Conn, workers)
+	closeAll := func() {
+		for _, c := range conns {
+			if c != nil {
+				_ = c.Close()
+			}
+		}
+		for _, c := range clients {
+			_ = c.Close()
+		}
+	}
+	for i, cl := range clients {
+		values, err := cl.ConfigGet(ctx, "append*").Result()
+		if err != nil || values["appendonly"] != "yes" || values["appendfsync"] != "always" {
+			closeAll()
+			return Target{}, fmt.Errorf("Redis node %d requires appendonly yes and appendfsync always: %v %w", i, values, err)
+		}
+		info, err := cl.Info(ctx, "replication").Result()
+		if err != nil || (i == 0 && !strings.Contains(info, "connected_slaves:2\r\n")) ||
+			(i != 0 && !strings.Contains(info, "master_link_status:up\r\n")) {
+			closeAll()
+			return Target{}, fmt.Errorf("Redis node %d replication not ready: %w", i, err)
+		}
+	}
+	for i := range conns {
+		conns[i] = clients[0].Conn()
+	}
+	return Target{
+		Writer: func(i int) bench.Publisher {
+			return writer(func(ctx context.Context, name string, ev workload.Event) error {
+				// Both commands must run on the same connection outside MULTI. A timeout
+				// can return a valid but insufficient count, which is a failed append.
+				var barrier *redis.Cmd
+				_, err := conns[i].Pipelined(ctx, func(pipe redis.Pipeliner) error {
+					pipe.XAdd(ctx, &redis.XAddArgs{Stream: name, Values: []any{"event", ev.Payload}})
+					barrier = pipe.Do(ctx, "WAITAOF", 1, 1, 10000)
+					return nil
+				})
+				if err != nil {
+					return err
+				}
+				copies, err := barrier.Int64Slice()
+				if err != nil || len(copies) != 2 || copies[0] < 1 || copies[1] < 1 {
+					return fmt.Errorf("WAITAOF did not prove primary plus replica: %v %w", copies, err)
+				}
+				return nil
+			})
+		},
+		Close: closeAll,
+		Evidence: map[string]any{"api": "XADD then WAITAOF on the same connection", "local_fsync": 1,
+			"replica_fsync": 1, "servers": 3, "appendfsync": "always"},
+	}, nil
+}
+
+func openKafka(ctx context.Context, broker string, nodes []string, namespace string) (Target, error) {
+	cl, err := kgo.NewClient(kgo.SeedBrokers(nodes...), kgo.RequiredAcks(kgo.AllISRAcks()),
+		kgo.ProducerBatchCompression(kgo.NoCompression()), kgo.ProducerLinger(0), kgo.RecordRetries(0))
+	if err != nil {
+		return Target{}, err
+	}
+	admin := kadm.NewClient(cl)
+	topic := "agent-" + namespace
+	cfg := map[string]*string{"min.insync.replicas": stringPtr("2"), "retention.ms": stringPtr("-1")}
+	if broker == "redpanda" {
+		cfg["write.caching"] = stringPtr("false")
+	} else {
+		cfg["flush.messages"] = stringPtr("1")
+	}
+	if _, err := admin.CreateTopic(ctx, 12, 3, cfg, topic); err != nil {
+		cl.Close()
+		return Target{}, err
+	}
+	live, err := admin.DescribeTopicConfigs(ctx, topic)
+	if err != nil || len(live) != 1 || live[0].Err != nil {
+		cl.Close()
+		return Target{}, fmt.Errorf("describe %s topic config: %v %w", broker, live, err)
+	}
+	values := map[string]string{}
+	for _, item := range live[0].Configs {
+		if item.Value != nil {
+			values[item.Key] = *item.Value
+		}
+	}
+	for key, value := range cfg {
+		if values[key] != *value {
+			cl.Close()
+			return Target{}, fmt.Errorf("%s topic %s=%q, expected %q", broker, key, values[key], *value)
+		}
+	}
+	details, err := admin.ListTopics(ctx, topic)
+	if err != nil || len(details[topic].Partitions) != 12 {
+		cl.Close()
+		return Target{}, fmt.Errorf("%s topic partition metadata: %w", broker, err)
+	}
+	for _, part := range details[topic].Partitions {
+		if len(part.Replicas) != 3 || len(part.ISR) < 2 || part.Err != nil {
+			cl.Close()
+			return Target{}, fmt.Errorf("%s partition not ready: %+v", broker, part)
+		}
+	}
+	return Target{
+		Writer: func(_ int) bench.Publisher {
+			return writer(func(ctx context.Context, name string, ev workload.Event) error {
+				return cl.ProduceSync(ctx, &kgo.Record{Topic: topic, Key: []byte(name), Value: ev.Payload}).FirstErr()
+			})
+		},
+		Close: cl.Close,
+		Evidence: map[string]any{"acks": "all", "partitions": 12, "replicas": 3,
+			"min.insync.replicas": 2, "topic": topic, "topic_config": cfg},
+	}, nil
+}
+
+func stringPtr(s string) *string { return &s }
+
+func openPrecog(nodes []string, token string) (Target, error) {
+	if token == "" {
+		return Target{}, errors.New("Precog token is required")
+	}
+	cl, err := precog.Connect(nodes, token)
+	if err != nil {
+		return Target{}, err
+	}
+	return Target{
+		Writer: func(_ int) bench.Publisher {
+			producers := map[string]*precog.Producer{}
+			return writer(func(ctx context.Context, name string, ev workload.Event) error {
+				p := producers[name]
+				if p == nil {
+					p = cl.Producer(name, "agent")
+					p.SetCompression(false)
+					producers[name] = p
+				}
+				p.Put(ev.Sequence, nil, ev.Payload)
+				return p.Sync(ctx)
+			})
+		},
+		Close: func() { _ = cl.Close() },
+		Evidence: map[string]any{"api": "Producer.Sync", "stable_copies": 2, "storage_nodes": 3,
+			"required_server_setting": "flush_delay_ms=0"},
+	}, nil
+}
