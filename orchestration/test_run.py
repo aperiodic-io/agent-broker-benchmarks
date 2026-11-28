@@ -1,9 +1,20 @@
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from run import GIB, verify_budget
+from run import GIB, disk_guard, verify_budget
 
 
 class Budget(unittest.TestCase):
+    def test_disk_guard_checks_data_and_docker(self):
+        data, docker = Path("/data"), Path("/docker")
+        with patch("run.shutil.disk_usage", side_effect=[
+            SimpleNamespace(free=12 * GIB), SimpleNamespace(free=7 * GIB)
+        ]):
+            with self.assertRaisesRegex(RuntimeError, "/docker"):
+                disk_guard(data, 8, docker)
+
     def test_exact_budget_and_no_swap(self):
         verify_budget({"cpu.max": "200000 100000", "cpuset.cpus.effective": "2-3",
                        "memory.max": str(8 * GIB), "memory.swap.max": "0"}, 2)

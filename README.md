@@ -35,9 +35,29 @@ memory and swap cgroups, and stores the rendered node configuration beside the r
 The driver compiler and modules are selected by `go.mod` and `go.sum`.
 
 Use `--data-root` to select the test filesystem and `--reserve-gib` to preserve a
-larger free-space floor. The runner checks disk space while the driver executes and
-deletes its containers, anonymous volumes and temporary broker directories on exit.
+larger free-space floor. The default is 8 GiB on both the broker data filesystem and the
+Docker data filesystem. The runner checks free space during startup and while the driver
+executes. It deletes the current run's containers, anonymous volumes, private bridge
+and temporary broker directories on exit.
 It writes no broker logs or raw data into published results on a normal run.
+
+## Run repeated cells
+
+```sh
+sh orchestration/fetch-nats.sh
+git clone https://github.com/aperiodic-io/precog.git ../precog-source
+git -C ../precog-source switch --detach f96ff205e40861819e073a52d857caa48842a544
+(cd ../precog-source && cargo build --release --locked -p precog-mesh --bin precog-node)
+python3 orchestration/matrix.py --out results/local/durable --repetitions 3 \
+  --brokers precog nats redpanda iggy kafka redis rabbitmq pulsar -- \
+  --precog-binary ../precog-source/target/release/precog-node \
+  --precog-revision f96ff205e40861819e073a52d857caa48842a544
+```
+
+Each repetition runs the four cardinalities for every selected broker in a seeded
+random order, one cluster at a time. The output directory contains the schedule,
+one evidence file per attempt, and the median and range of valid runs per cell.
+Run on a Linux amd64 machine with a local Docker daemon. Iggy requires io_uring support.
 
 ## Generate the corpus
 

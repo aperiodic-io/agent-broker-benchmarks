@@ -46,6 +46,12 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 		return openKafka(ctx, broker, nodes, namespace)
 	case "precog":
 		return openPrecog(nodes, token)
+	case "iggy":
+		return openIggy(ctx, nodes, namespace, token, workers)
+	case "rabbitmq":
+		return openRabbitMQ(ctx, nodes, namespace, token, workers)
+	case "pulsar":
+		return openPulsar(ctx, nodes, namespace)
 	default:
 		return Target{}, fmt.Errorf("%s has no qualified adapter", broker)
 	}
@@ -163,10 +169,11 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 	}
 	admin := kadm.NewClient(cl)
 	topic := "agent-" + namespace
-	cfg := map[string]*string{"min.insync.replicas": stringPtr("2"), "retention.ms": stringPtr("-1")}
+	cfg := map[string]*string{"retention.ms": stringPtr("-1")}
 	if broker == "redpanda" {
 		cfg["write.caching"] = stringPtr("false")
 	} else {
+		cfg["min.insync.replicas"] = stringPtr("2")
 		cfg["flush.messages"] = stringPtr("1")
 	}
 	if _, err := admin.CreateTopic(ctx, 12, 3, cfg, topic); err != nil {
@@ -209,7 +216,7 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 		},
 		Close: cl.Close,
 		Evidence: map[string]any{"acks": "all", "partitions": 12, "replicas": 3,
-			"min.insync.replicas": 2, "topic": topic, "topic_config": cfg},
+			"minimum_stable_copies": 2, "topic": topic, "topic_config": cfg},
 	}, nil
 }
 
@@ -219,7 +226,11 @@ func openPrecog(nodes []string, token string) (Target, error) {
 	if token == "" {
 		return Target{}, errors.New("Precog token is required")
 	}
-	cl, err := precog.Connect(nodes, token)
+	addresses := make([]string, len(nodes))
+	for i, node := range nodes {
+		addresses[i] = "tcp://" + node
+	}
+	cl, err := precog.Connect(addresses, token)
 	if err != nil {
 		return Target{}, err
 	}

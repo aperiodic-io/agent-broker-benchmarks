@@ -52,7 +52,7 @@ func run() error {
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 	target, err := adapters.Open(ctx, *broker, strings.Split(*endpoints, ","), cfg.Namespace,
-		os.Getenv("AGENT_BENCH_PRECOG_TOKEN"), min(cfg.Streams, cfg.Workers))
+		os.Getenv("AGENT_BENCH_TOKEN"), min(cfg.Streams, cfg.Workers))
 	if err != nil {
 		return err
 	}

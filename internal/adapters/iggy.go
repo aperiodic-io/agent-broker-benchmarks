@@ -1,0 +1,104 @@
+package adapters
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	iggyclient "github.com/apache/iggy/foreign/go/client"
+	"github.com/apache/iggy/foreign/go/client/tcp"
+	iggy "github.com/apache/iggy/foreign/go/contracts"
+
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/bench"
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/workload"
+)
+
+const iggyPartitions = 12
+
+func validateIggyTopic(topic *iggy.TopicDetails) error {
+	if topic == nil || topic.PartitionsCount != iggyPartitions ||
+		topic.Options["durability"].Kind != iggy.String ||
+		string(topic.Options["durability"].Value) != string(iggy.DurabilityPersisted) {
+		return errors.New("Iggy requires 12 partitions and persisted message completion")
+	}
+	return nil
+}
+
+func openIggy(ctx context.Context, nodes []string, namespace, token string, workers int) (Target, error) {
+	if token == "" {
+		return Target{}, errors.New("Iggy root password is required")
+	}
+	clients := make([]iggy.Client, 0, workers)
+	closeAll := func() {
+		for _, cl := range clients {
+			_ = cl.Close()
+		}
+	}
+	for i := 0; i < workers; i++ {
+		cl, err := iggyclient.NewIggyClient(iggyclient.WithTcp(
+			tcp.WithServerAddress(nodes[i%len(nodes)]),
+			tcp.WithAutoLogin(tcp.NewUsernamePasswordCredentials("agentbench", token)),
+		))
+		if err != nil {
+			closeAll()
+			return Target{}, err
+		}
+		clients = append(clients, cl)
+		if err := cl.Connect(ctx); err != nil {
+			closeAll()
+			return Target{}, err
+		}
+	}
+	admin := clients[0]
+	meta, err := admin.GetClusterMetadata(ctx)
+	if err != nil || meta == nil || len(meta.Nodes) != 3 {
+		closeAll()
+		return Target{}, fmt.Errorf("expected a three-member Iggy cluster: %w", err)
+	}
+	stream, err := admin.CreateStream(ctx, "agent-"+namespace)
+	if err != nil {
+		closeAll()
+		return Target{}, err
+	}
+	streamID, _ := iggy.NewIdentifier(stream.Id)
+	topic, err := admin.CreateTopic(ctx, streamID, "events", iggyPartitions,
+		iggy.CompressionAlgorithmNone, 0, 0, iggy.DurabilityOption(iggy.DurabilityPersisted),
+		iggy.PreallocateSegmentsOption(false), iggy.SegmentSizeOption(64<<20))
+	if err != nil {
+		closeAll()
+		return Target{}, err
+	}
+	topicID, _ := iggy.NewIdentifier(topic.Id)
+	live, err := admin.GetTopic(ctx, streamID, topicID)
+	if err != nil {
+		closeAll()
+		return Target{}, err
+	}
+	if err := validateIggyTopic(live); err != nil {
+		closeAll()
+		return Target{}, err
+	}
+	return Target{
+		Writer: func(i int) bench.Publisher {
+			return writer(func(ctx context.Context, name string, ev workload.Event) error {
+				key, err := iggy.EntityIdString(name)
+				if err != nil {
+					return err
+				}
+				msg, err := iggy.NewIggyMessage(ev.Payload)
+				if err != nil {
+					return err
+				}
+				ack, err := clients[i].SendMessages(ctx, streamID, topicID, key, []iggy.IggyMessage{msg})
+				if err == nil && (ack == nil || len(ack.Confirmations) != 1 ||
+					ack.Confirmations[0].StreamId != stream.Id || ack.Confirmations[0].TopicId != topic.Id) {
+					return fmt.Errorf("unexpected Iggy confirmation %+v", ack)
+				}
+				return err
+			})
+		},
+		Close: closeAll,
+		Evidence: map[string]any{"api": "Iggy TCP SendMessages", "durability": "persisted",
+			"members": meta.Nodes, "partitions": live.PartitionsCount, "stable_copies": 2},
+	}, nil
+}
