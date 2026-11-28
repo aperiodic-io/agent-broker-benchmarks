@@ -104,7 +104,11 @@ def main():
     if extra and extra[0] == "--":
         extra = extra[1:]
     planned = cases(opts.brokers, opts.repetitions, opts.seed, opts.streams)
-    save_plan(opts.out, {"cases": [list(c) for c in planned], "seed": opts.seed, "runner_args": extra}, opts.resume)
+    source = subprocess.run(["git", "-C", str(Path(__file__).resolve().parents[1]), "rev-parse", "HEAD"],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    save_plan(opts.out, {"cases": [list(c) for c in planned], "seed": opts.seed, "runner_args": extra,
+                        "source_revision": source.stdout.strip() if source.returncode == 0 else None},
+              opts.resume)
     rows = []
     runner = Path(__file__).with_name("run.py")
     for repeat, broker, streams in planned:

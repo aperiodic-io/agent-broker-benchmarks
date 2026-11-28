@@ -487,6 +487,15 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
         for endpoint in self.nodes:
             self.wait_listener(endpoint, deadline)
         time.sleep(2)
+        if self.opts.broker == "nats":
+            configs = []
+            for i in range(3):
+                with urlopen(f"http://127.0.0.1:{self.opts.port+20+i}/jsz", timeout=3) as monitor:
+                    config = json.load(monitor)["config"]
+                if config.get("sync_always") is not True:
+                    raise RuntimeError(f"NATS node {i} does not report JetStream sync_always")
+                configs.append(config)
+            self.readiness["jetstream"] = configs
         if self.opts.broker == "redpanda":
             settings = {"enable_leader_balancer": "false", "partition_autobalancing_mode": "off"}
             for key, value in settings.items():

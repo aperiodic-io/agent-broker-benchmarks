@@ -225,6 +225,20 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 		cl.Close()
 		return Target{}, err
 	}
+	if broker == "robustmq" {
+		observed, err := robustLeaderSnapshot(ctx, cl, topic)
+		if err != nil {
+			cl.Close()
+			return Target{}, err
+		}
+		for partition, leader := range observed {
+			if initialLeaders[partition].Broker != leader.Broker {
+				cl.Close()
+				return Target{}, fmt.Errorf("RobustMQ Metadata routes to the wrong leader for partition %d", partition)
+			}
+		}
+		initialLeaders = observed
+	}
 	evidence := map[string]any{"acks": "all", "partitions": 12, "replicas": 3,
 		"minimum_stable_copies": 2, "topic": topic, "topic_config": cfg, "partition_leaders": initialLeaders}
 	if broker == "robustmq" {
@@ -239,7 +253,7 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 		Close: cl.Close,
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
 			if broker == "robustmq" {
-				observed, err := waitKafkaCluster(ctx, admin, topic)
+				observed, err := robustLeaderSnapshot(ctx, cl, topic)
 				if err != nil {
 					return 0, err
 				}

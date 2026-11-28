@@ -60,6 +60,8 @@ Each repetition runs the four cardinalities for every selected broker in a seede
 random order, one cluster at a time. The output directory contains the schedule,
 one evidence file per attempt, and Markdown and JSON summaries. Add `--resume`
 to the original invocation to continue after an interruption with the same plan.
+Run `python3 orchestration/audit.py results/local/durable` to verify case coverage,
+payload consistency, cgroup budgets, elapsed time and readback before publication.
 Run on a Linux amd64 machine with a local Docker daemon. Iggy requires io_uring support.
 The RobustMQ profile requires an ext4 broker data directory.
 
