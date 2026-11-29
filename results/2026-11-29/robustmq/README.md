@@ -25,3 +25,23 @@ go build -trimpath -buildvcs=false -mod=readonly -o bin/agent-bench ./cmd/agent-
 python3 orchestration/run.py robustmq --streams 10000 --timeout 2400 \
   --out results/local/robustmq-full-readback-10000.json
 ```
+
+## Client replay disabled
+
+With producer idempotence and both client retry options disabled, the same
+10,000-stream run stopped during ingestion. The client exhausted its retry
+budget at stream 5,923, sequence 10. The on-disk prefix of one replica had
+104,606 distinct agent records across the twelve partitions. It contained zero
+duplicates and zero unused offsets. The failure occurred before the benchmark
+could count every expected acknowledgment. The cause of the original duplicates
+remains unverified.
+[Raw run](no-client-replay-10000.json.gz) · [Physical segment counts](segment-audit-10000.json)
+
+Use benchmark revision `7e4c972` and run the same command with
+`--out results/local/robustmq-no-client-replay-10000.json`. For a physical scan,
+start [the segment inspector](../../../orchestration/robust_segments.py) while
+that run is active. Pass the `data0/engine` subdirectory of the runner's
+`/var/tmp/agent-bench-*` directory and the intended output path using
+`--wait-for`. The inspector opens the twelve files before cleanup and reads
+them after the runner exits. The segment layout is pinned to the tested release.
+[RobustMQ segment writer](https://github.com/robustmq/robustmq/blob/4ec73c006e4ff63e0f3a31da0e306a03bce858dd/src/storage-engine/src/filesegment/file.rs)

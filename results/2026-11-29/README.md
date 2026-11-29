@@ -51,7 +51,8 @@ of records by 1–250. At 50,000 streams the three observed excesses were 161, 2
 The raw files record each failed check and its broker logs.
 
 A full 10,000-stream diagnostic replay subsequently found 22 duplicate records
-and all 160,000 expected events. No offsets were unused.
+and all 160,000 expected events. No offsets were unused. A separate attempt
+with client replay disabled stopped on a producer error before completing the workload.
 [Replay investigation](robustmq/README.md)
 
 ## Reproduce and audit

@@ -1,0 +1,58 @@
+{
+  "replica": 0,
+  "physical_records": 104606,
+  "unique_agent_events": 104606,
+  "duplicate_records": 0,
+  "unused_offsets": 0,
+  "duplicate_examples": [],
+  "partitions": [
+    {
+      "records": 8921,
+      "gaps": 0
+    },
+    {
+      "records": 8554,
+      "gaps": 0
+    },
+    {
+      "records": 8491,
+      "gaps": 0
+    },
+    {
+      "records": 8349,
+      "gaps": 0
+    },
+    {
+      "records": 8541,
+      "gaps": 0
+    },
+    {
+      "records": 8502,
+      "gaps": 0
+    },
+    {
+      "records": 8870,
+      "gaps": 0
+    },
+    {
+      "records": 8843,
+      "gaps": 0
+    },
+    {
+      "records": 9091,
+      "gaps": 0
+    },
+    {
+      "records": 9128,
+      "gaps": 0
+    },
+    {
+      "records": 8852,
+      "gaps": 0
+    },
+    {
+      "records": 8464,
+      "gaps": 0
+    }
+  ]
+}

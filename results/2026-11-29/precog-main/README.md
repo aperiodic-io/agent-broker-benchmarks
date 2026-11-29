@@ -2,6 +2,8 @@
 
 Precog `d1c5957461ba419697adfc4cc5dd2418e974ea8c` was upstream `main` when
 this refresh started and when the run completed. All twelve attempts passed.
+At publication upstream `main` had advanced to `abde654`. Its changes were
+limited to the CI performance gate and its tests. [Upstream CI change](https://github.com/aperiodic-io/precog/commit/abde654cca0bf5995f0601fe4e5e1b73bf5ec969)
 The original campaign's versions and results are preserved. The comparison
 table uses these new Precog rows alongside the original external-broker rows.
 The campaigns ran sequentially on the same host with the same benchmark binary,
