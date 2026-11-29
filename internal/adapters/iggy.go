@@ -34,20 +34,27 @@ func openIggy(ctx context.Context, nodes []string, namespace, token string, work
 			_ = cl.Close()
 		}
 	}
-	for i := 0; i < workers; i++ {
+	connect := func(ctx context.Context, i int) (iggy.Client, error) {
 		cl, err := iggyclient.NewIggyClient(iggyclient.WithTcp(
 			tcp.WithServerAddress(nodes[i%len(nodes)]),
 			tcp.WithAutoLogin(tcp.NewUsernamePasswordCredentials("agentbench", token)),
 		))
 		if err != nil {
+			return nil, err
+		}
+		if err := cl.Connect(ctx); err != nil {
+			_ = cl.Close()
+			return nil, err
+		}
+		return cl, nil
+	}
+	for i := 0; i < workers; i++ {
+		cl, err := connect(ctx, i)
+		if err != nil {
 			closeAll()
 			return Target{}, err
 		}
 		clients = append(clients, cl)
-		if err := cl.Connect(ctx); err != nil {
-			closeAll()
-			return Target{}, err
-		}
 	}
 	admin := clients[0]
 	meta, err := admin.GetClusterMetadata(ctx)
@@ -78,6 +85,10 @@ func openIggy(ctx context.Context, nodes []string, namespace, token string, work
 		closeAll()
 		return Target{}, err
 	}
+	partitions := make([]uint32, len(live.Partitions))
+	for i, part := range live.Partitions {
+		partitions[i] = part.Id
+	}
 	return Target{
 		Writer: func(i int) bench.Publisher {
 			return writer(func(ctx context.Context, name string, ev workload.Event) error {
@@ -97,7 +108,8 @@ func openIggy(ctx context.Context, nodes []string, namespace, token string, work
 				return err
 			})
 		},
-		Close: closeAll,
+		Close:  closeAll,
+		Follow: iggyFollowers(connect, streamID, topicID, partitions),
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
 			return verifyIggy(ctx, admin, streamID, topicID, cfg)
 		},

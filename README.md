@@ -67,6 +67,12 @@ payload consistency, cgroup budgets, elapsed time and readback before publicatio
 Run on a Linux amd64 machine with a local Docker daemon. Iggy requires io_uring support.
 The RobustMQ profile requires an ext4 broker data directory.
 
+Add `--followers 2` after the matrix command's `--` to rerun with two
+independent live subscribers per logical stream. Use a new output directory.
+Both subscribers must receive every event. The results include send-to-delivery
+latency and drain time alongside the producer and cgroup measurements.
+[Live subscriber layouts and timing](docs/methodology.md#two-live-subscribers)
+
 ## Generate the corpus
 
 ```sh

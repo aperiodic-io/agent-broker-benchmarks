@@ -48,6 +48,17 @@ def summarize(rows):
                 cell[f"max_node_steady_{metric}"] = spread(
                     [max(n["steady"][metric] for n in r["resources"]) for r in good])
             cell["max_node_peak_mib"] = spread([max(n["peak_mib"] for n in r["resources"]) for r in good])
+            if all("live" in r for r in good):
+                cell["live"] = {
+                    "send_to_delivery_p99_ms": spread([
+                        max(c["send_to_delivery_ms"]["p99"] for c in r["live"]["copies"]) for r in good
+                    ]),
+                    "drain_seconds": spread([r["live"]["drain_seconds"] for r in good]),
+                    "deliveries_per_second": spread([
+                        sum(c["events"] for c in r["live"]["copies"])
+                        / (r["result"]["seconds"] + r["live"]["drain_seconds"]) for r in good
+                    ]),
+                }
         report.append(cell)
     return report
 
@@ -55,6 +66,9 @@ def summarize(rows):
 def markdown(cells):
     header = ("Broker", "Streams", "Valid / attempted", "Events/s median [range]", "MiB/s", "p99 ms",
               "CPU cores cluster", "Max node anon MiB", "Max node charged MiB", "Max node peak MiB")
+    live = any("live" in row for row in cells)
+    if live:
+        header += ("Live deliveries/s", "Worst subscriber p99 ms", "Drain s")
     lines = ["# Durable ingestion results", "",
              "Values are medians of valid runs. Node memory columns use the highest node in each run.",
              "", "| " + " | ".join(header) + " |",
@@ -71,6 +85,11 @@ def markdown(cells):
                 "cluster_cpu_cores", "max_node_steady_anon_mib",
                 "max_node_steady_charged_mib", "max_node_peak_mib",
             ))
+            if live:
+                feed = row.get("live")
+                values.extend(f"{feed[key]['median']:.2f}" if feed else "—" for key in (
+                    "deliveries_per_second", "send_to_delivery_p99_ms", "drain_seconds",
+                ))
         else:
             values.extend("—" for _ in header[3:])
         lines.append("| " + " | ".join(values) + " |")

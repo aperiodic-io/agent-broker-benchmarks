@@ -12,7 +12,7 @@ import (
 	"github.com/aperiodic-io/agent-broker-benchmarks/internal/workload"
 )
 
-func openArtemis(ctx context.Context, nodes []string) (Target, error) {
+func openArtemis(ctx context.Context, nodes []string, live bool) (Target, error) {
 	setup, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	conn, err := amqp.Dial(setup, "amqp://"+nodes[0], &amqp.ConnOptions{SASLType: amqp.SASLTypeAnonymous()})
@@ -59,14 +59,19 @@ func openArtemis(ctx context.Context, nodes []string) (Target, error) {
 		},
 		Close: func() { _ = conn.Close() },
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
-			return verifyArtemis(ctx, cfg, nodes, len(senders))
+			targets := nodes
+			if live {
+				targets = nodes[1:] // The primary's two queues were drained by the live subscribers.
+			}
+			return verifyArtemis(ctx, cfg, targets, len(senders), live)
 		},
+		Follow: artemisFollowers(conn, len(senders)),
 		Evidence: map[string]any{"api": "AMQP 1.0 Accepted for an unsettled durable send",
 			"stable_copies": 3, "synchronous_mirrors": 2, "mirrors_read_back": 2, "queues": len(senders)},
 	}, nil
 }
 
-func verifyArtemis(ctx context.Context, cfg bench.Config, nodes []string, queues int) (int, error) {
+func verifyArtemis(ctx context.Context, cfg bench.Config, nodes []string, queues int, live bool) (int, error) {
 	// Every addressed bucket has received at least one event if a stream hash
 	// maps to it. Check the queue head directly on each node.
 	used := make([]bool, queues)
@@ -75,7 +80,7 @@ func verifyArtemis(ctx context.Context, cfg bench.Config, nodes []string, queues
 	}
 	count := 0
 	for _, node := range nodes {
-		n, err := verifyArtemisNode(ctx, cfg, node, used)
+		n, err := verifyArtemisNode(ctx, cfg, node, used, live)
 		count += n
 		if err != nil {
 			return count, err
@@ -84,7 +89,7 @@ func verifyArtemis(ctx context.Context, cfg bench.Config, nodes []string, queues
 	return count, nil
 }
 
-func verifyArtemisNode(ctx context.Context, cfg bench.Config, node string, used []bool) (int, error) {
+func verifyArtemisNode(ctx context.Context, cfg bench.Config, node string, used []bool, live bool) (int, error) {
 	conn, err := amqp.Dial(ctx, "amqp://"+node, &amqp.ConnOptions{SASLType: amqp.SASLTypeAnonymous()})
 	if err != nil {
 		return 0, err
@@ -99,7 +104,11 @@ func verifyArtemisNode(ctx context.Context, cfg bench.Config, node string, used 
 		if !populated {
 			continue
 		}
-		receiver, err := session.NewReceiver(ctx, fmt.Sprintf("agent-%02d", i), &amqp.ReceiverOptions{Credit: 1})
+		address := fmt.Sprintf("agent-%02d", i)
+		if live {
+			address = artemisQueue(i, 0)
+		}
+		receiver, err := session.NewReceiver(ctx, address, &amqp.ReceiverOptions{Credit: 1})
 		if err != nil {
 			return count, err
 		}
@@ -113,6 +122,55 @@ func verifyArtemisNode(ctx context.Context, cfg bench.Config, node string, used 
 		count++
 	}
 	return count, nil
+}
+
+func artemisQueue(index, copy int) string {
+	address := fmt.Sprintf("agent-%02d", index)
+	queue := address
+	if copy == 1 {
+		queue += "-b"
+	}
+	return address + "::" + queue
+}
+
+func artemisFollowers(conn *amqp.Conn, queues int) bench.OpenFollower {
+	return func(ctx context.Context, _ bench.Config, copy int, receive bench.Delivery) (func() error, error) {
+		session, err := conn.NewSession(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		closeSession := func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_ = session.Close(ctx)
+		}
+		var tasks []func(context.Context) error
+		for i := range queues {
+			r, err := session.NewReceiver(ctx, artemisQueue(i, copy), &amqp.ReceiverOptions{Credit: 256})
+			if err != nil {
+				closeSession()
+				return nil, err
+			}
+			tasks = append(tasks, func(ctx context.Context) error {
+				for {
+					m, err := r.Receive(ctx, nil)
+					if err != nil {
+						return err
+					}
+					if err := receive("", m.GetData()); err != nil {
+						return err
+					}
+					if err := r.AcceptMessage(ctx, m); err != nil {
+						return err
+					}
+				}
+			})
+		}
+		return func() error {
+			defer closeSession()
+			return parallelFeeds(ctx, tasks)()
+		}, nil
+	}
 }
 
 func settledArtemisSend(ctx context.Context, sender *amqp.Sender, payload []byte) error {

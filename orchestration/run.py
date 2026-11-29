@@ -377,6 +377,8 @@ tcp_port = 9092
                          "name", "type", "members", "online", "--formatter", "json", timeout=30)
         queues = json.loads(result)
         expected = {f"agent-{self.opts.namespace}-{i:02d}" for i in range(12)}
+        if self.opts.followers:
+            expected |= {name + "-b" for name in expected}
         members = {f"rabbit@node{i}" for i in range(3)}
         if {queue["name"] for queue in queues} != expected or any(
             queue["type"] != "quorum" or set(queue["members"]) != members or set(queue["online"]) != members
@@ -391,6 +393,13 @@ tcp_port = 9092
         addresses = "\n".join(
             f'      <address name="{name}"><anycast><queue name="{name}"><durable>true</durable></queue></anycast></address>'
             for name in ["agent-check", *(f"agent-{i:02d}" for i in range(12))])
+        if self.opts.followers:
+            addresses = "\n".join([
+                '      <address name="agent-check"><anycast><queue name="agent-check"><durable>true</durable></queue></anycast></address>',
+                *(f'      <address name="{name}"><multicast><queue name="{name}"><durable>true</durable></queue>'
+                  f'<queue name="{name}-b"><durable>true</durable></queue></multicast></address>'
+                  for name in (f"agent-{i:02d}" for i in range(12))),
+            ])
         mirrors = "\n".join(
             f"""      <amqp-connection name="mirror{i}" uri="tcp://{ip}:5672" retry-interval="250">
         <mirror sync="true" message-acknowledgements="false" queue-creation="false" queue-removal="false"/>
@@ -624,6 +633,8 @@ def measure(deployment, opts, nodes):
             "-namespace", opts.namespace, "-streams", str(opts.streams),
             "-rounds", str(opts.rounds), "-workers", str(opts.workers), "-seed", str(opts.seed),
             "-timeout", f"{opts.timeout}s"]
+    if opts.followers:
+        args.extend(("-followers", str(opts.followers)))
     env = {**os.environ, "AGENT_BENCH_TOKEN": deployment.token}
     start = time.monotonic()
     samples, phase, result = [], "prepare", None
@@ -699,6 +710,7 @@ def options():
     p.add_argument("--namespace", default="bench")
     p.add_argument("--seed", type=int, default=20261128)
     p.add_argument("--workers", type=int, default=128)
+    p.add_argument("--followers", type=int, choices=(0, 2), default=0)
     p.add_argument("--driver", type=Path, default=ROOT / "bin/agent-bench")
     p.add_argument("--port", type=int, default=27310)
     p.add_argument("--first-cpu", type=int, default=2)
@@ -759,6 +771,7 @@ def run(opts):
     row = {"schema": 1, "broker": opts.broker, "streams": opts.streams, "seed": opts.seed,
            "namespace": opts.namespace,
            "rounds": opts.rounds, "workers": opts.workers, "client_cpus": opts.client_cpus,
+           "followers": opts.followers,
            "precog_revision": opts.precog_revision if opts.broker == "precog" else None,
            "platform": {k: v for k, v in platform.uname()._asdict().items() if k != "node"},
            "cpu": json.loads(command("lscpu", "-J")),

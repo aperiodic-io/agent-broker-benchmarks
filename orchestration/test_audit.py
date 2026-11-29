@@ -1,10 +1,21 @@
 import unittest
 
-from audit import audit_row, durability_evidence
+from audit import audit_row, durability_evidence, follower_evidence
 from run import BUDGET
 
 
 class Audit(unittest.TestCase):
+    def test_two_complete_stream_readers_are_required(self):
+        copy = {"events": 1400, "primed": 200, "payload_bytes": 5000,
+                "send_to_delivery_ms": {"p50": 1, "p99": 2, "max": 3}}
+        row = {"followers": 2, "result": {"events": 1400, "primed": 200, "payload_bytes": 5000},
+               "live": {"copies": [copy, dict(copy)], "drain_seconds": .1}}
+        self.assertEqual(follower_evidence(row), [])
+        row["live"]["copies"][1]["events"] -= 1
+        self.assertTrue(follower_evidence(row))
+        row["live"]["copies"].pop()
+        self.assertTrue(follower_evidence(row))
+
     def test_disk_aborted_rows_keep_their_error(self):
         self.assertEqual(audit_row({"error": "disk reserve"}, "nats", 100, 22), ["disk reserve"])
 

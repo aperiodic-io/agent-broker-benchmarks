@@ -14,7 +14,7 @@ import (
 	"github.com/aperiodic-io/agent-broker-benchmarks/internal/workload"
 )
 
-func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, workers int) (Target, error) {
+func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, workers int, live bool) (Target, error) {
 	if token == "" {
 		return Target{}, errors.New("RabbitMQ password is required")
 	}
@@ -39,15 +39,31 @@ func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, 
 		closeAll()
 		return Target{}, err
 	}
-	for i := range queues {
-		name := fmt.Sprintf("agent-%s-%02d", namespace, i)
-		_, err := setup.QueueDeclare(name, true, false, false, false, amqp.Table{
-			"x-queue-type": "quorum", "x-quorum-initial-group-size": int32(3),
-			"x-queue-leader-locator": "balanced",
-		})
-		if err != nil {
+	exchange := ""
+	copies := 1
+	if live {
+		exchange = "agent-live"
+		copies = bench.LiveCopies
+		if err := setup.ExchangeDeclare(exchange, "direct", true, false, false, false, nil); err != nil {
 			closeAll()
 			return Target{}, err
+		}
+	}
+	for i := range queues {
+		name := fmt.Sprintf("agent-%s-%02d", namespace, i)
+		for copy := range copies {
+			queue := rabbitLiveQueue(name, copy)
+			_, err := setup.QueueDeclare(queue, true, false, false, false, amqp.Table{
+				"x-queue-type": "quorum", "x-quorum-initial-group-size": int32(3),
+				"x-queue-leader-locator": "balanced",
+			})
+			if err == nil && live {
+				err = setup.QueueBind(queue, name, exchange, false, nil)
+			}
+			if err != nil {
+				closeAll()
+				return Target{}, err
+			}
 		}
 		queues[i] = name
 	}
@@ -66,11 +82,11 @@ func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, 
 		channels[i] = ch
 		returns[i] = ch.NotifyReturn(make(chan amqp.Return, 1))
 	}
-	return Target{
+	target := Target{
 		Writer: func(i int) bench.Publisher {
 			return writer(func(ctx context.Context, name string, ev workload.Event) error {
 				queue := queues[queueIndex(name, len(queues))]
-				ack, err := channels[i].PublishWithDeferredConfirmWithContext(ctx, "", queue, true, false,
+				ack, err := channels[i].PublishWithDeferredConfirmWithContext(ctx, exchange, queue, true, false,
 					amqp.Publishing{DeliveryMode: amqp.Persistent, Body: ev.Payload})
 				if err != nil {
 					return err
@@ -126,8 +142,71 @@ func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, 
 			return count, nil
 		},
 		Evidence: map[string]any{"api": "AMQP 0-9-1 persistent publish and confirm",
-			"quorum_queues": len(queues), "members_per_queue": 3, "stable_copies": 2},
-	}, nil
+			"quorum_queues": len(queues) * copies, "members_per_queue": 3, "stable_copies": 2},
+	}
+	if live {
+		target.Verify = nil // Both complete queue deliveries are the live readback.
+		target.Follow = rabbitFollowers(connections, queues[:])
+	}
+	return target, nil
+}
+
+func rabbitLiveQueue(name string, copy int) string {
+	if copy == 0 {
+		return name
+	}
+	return name + "-b"
+}
+
+func rabbitFollowers(connections []*amqp.Connection, queues []string) bench.OpenFollower {
+	return func(ctx context.Context, _ bench.Config, copy int, receive bench.Delivery) (func() error, error) {
+		var channels []*amqp.Channel
+		closeAll := func() {
+			for _, ch := range channels {
+				_ = ch.Close()
+			}
+		}
+		var tasks []func(context.Context) error
+		for i, name := range queues {
+			ch, err := connections[(i+copy)%len(connections)].Channel()
+			if err != nil {
+				closeAll()
+				return nil, err
+			}
+			channels = append(channels, ch)
+			if err := ch.Qos(256, 0, false); err != nil {
+				closeAll()
+				return nil, err
+			}
+			messages, err := ch.ConsumeWithContext(ctx, rabbitLiveQueue(name, copy), "", false, false, false, false, nil)
+			if err != nil {
+				closeAll()
+				return nil, err
+			}
+			tasks = append(tasks, func(ctx context.Context) error {
+				for {
+					select {
+					case <-ctx.Done():
+						return ctx.Err()
+					case m, ok := <-messages:
+						if !ok {
+							return fmt.Errorf("RabbitMQ consumer closed for %s", name)
+						}
+						if err := receive("", m.Body); err != nil {
+							return err
+						}
+						if err := m.Ack(false); err != nil {
+							return err
+						}
+					}
+				}
+			})
+		}
+		return func() error {
+			defer closeAll()
+			return parallelFeeds(ctx, tasks)()
+		}, nil
+	}
 }
 
 func queueIndex(name string, count int) int {

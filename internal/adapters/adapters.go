@@ -25,6 +25,7 @@ type Target struct {
 	Close    func()
 	Evidence map[string]any
 	Verify   func(context.Context, bench.Config) (int, error)
+	Follow   bench.OpenFollower
 }
 
 type writer func(context.Context, string, workload.Event) error
@@ -35,7 +36,7 @@ func (f writer) Append(ctx context.Context, name string, event workload.Event) e
 	return f(ctx, name, event)
 }
 
-func Open(ctx context.Context, broker string, nodes []string, namespace, token string, workers int) (Target, error) {
+func Open(ctx context.Context, broker string, nodes []string, namespace, token string, workers int, live bool) (Target, error) {
 	if len(nodes) != 3 {
 		return Target{}, errors.New("three broker endpoints are required")
 	}
@@ -51,11 +52,11 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 	case "iggy":
 		return openIggy(ctx, nodes, namespace, token, workers)
 	case "rabbitmq":
-		return openRabbitMQ(ctx, nodes, namespace, token, workers)
+		return openRabbitMQ(ctx, nodes, namespace, token, workers, live)
 	case "pulsar":
 		return openPulsar(ctx, nodes, namespace)
 	case "artemis":
-		return openArtemis(ctx, nodes)
+		return openArtemis(ctx, nodes, live)
 	default:
 		return Target{}, fmt.Errorf("%s has no qualified adapter", broker)
 	}
@@ -99,7 +100,8 @@ func openNATS(ctx context.Context, nodes []string, namespace string) (Target, er
 				return err
 			})
 		},
-		Close: conn.Close,
+		Close:  conn.Close,
+		Follow: natsFollowers(stream),
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
 			return verifyNATS(ctx, stream, cfg)
 		},
@@ -167,7 +169,8 @@ func openRedis(ctx context.Context, nodes []string, workers int) (Target, error)
 				return nil
 			})
 		},
-		Close: closeAll,
+		Close:  closeAll,
+		Follow: redisFollowers(nodes[0]),
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
 			return verifyRedis(ctx, clients[0], cfg)
 		},
@@ -259,7 +262,8 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 				return cl.ProduceSync(ctx, &kgo.Record{Topic: topic, Key: []byte(name), Value: ev.Payload}).FirstErr()
 			})
 		},
-		Close: cl.Close,
+		Close:  cl.Close,
+		Follow: kafkaFollowers(nodes, topic, 12),
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
 			if broker == "robustmq" {
 				observed, err := robustLeaderSnapshot(ctx, cl, topic)
@@ -344,7 +348,8 @@ func openPrecog(nodes []string, token string) (Target, error) {
 				return p.Sync(ctx)
 			})
 		},
-		Close: func() { _ = cl.Close() },
+		Close:  func() { _ = cl.Close() },
+		Follow: precogFollowers(nodes, token),
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
 			return verifyPrecog(ctx, cl, cfg)
 		},

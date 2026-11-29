@@ -32,6 +32,40 @@ uses a broker's own wire-specific compression or context codec for this baseline
 A full episode uses 14 records. Complete episodes repeat until at least 100,000
 records are measured, with one full episode minimum for every stream.
 
+## Two live subscribers
+
+`--followers 2` keeps the same producer, payloads, durability barriers,
+stream counts and CPU assignments. Two independent read positions cover
+every logical stream. Both readers must receive each stream’s two priming
+events before timed publishing starts. They continue reading throughout the
+measurement and may finish draining after the last publisher ACK.
+
+| Broker | Live layout for each subscriber |
+| --- | --- |
+| Precog | Native `SubscribeMany` feeds, up to 1,024 stream names per connection, with one replica node per subscriber |
+| NATS JetStream | A separate ephemeral pull consumer with acknowledgments disabled |
+| Kafka, Redpanda, RobustMQ | A separate direct-assignment fetch client across the 12 partitions |
+| Pulsar | A separate reader on each of the 12 partitions |
+| Iggy | A separate explicit offset per partition, with a 5 ms polling interval when caught up |
+| Redis, Valkey | Blocking `XREAD`, with up to 256 stream keys per read loop and separate IDs per stream |
+| RabbitMQ | A second set of three-member quorum queues. A direct exchange fans out to both sets and persistent publisher confirms cover both. |
+| ActiveMQ Artemis | Two durable queues on each multicast address. Both sets are synchronously mirrored. |
+
+Shared partitions and queue buckets carry many logical streams. Each
+subscriber checks every stream independently for the exact sequence and a
+digest of the published payload, including priming. Gaps, duplicates,
+changed bytes or a failed drain invalidate the result. RabbitMQ's two
+complete deliveries replace the offline queue-depth check. Artemis checks
+the queue heads on both mirrors after the two primary readers finish.
+The remaining adapters retain their ordinary readback checks.
+
+Send-to-delivery latency begins immediately before the publisher calls the
+adapter and ends when the subscriber's client receives the payload. Report
+the worse subscriber p99 for each run. The effective live deliveries/s
+uses both subscribers’ measured deliveries divided by publishing time plus
+drain time. The publisher's events/s and p99 keep their original timing
+boundaries.
+
 ## Measurements
 
 Report events/s and logical payload MiB/s over the full measurement window. A single

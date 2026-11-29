@@ -44,11 +44,33 @@ def durability_evidence(row, broker):
             return ["missing live Pulsar durable ensemble"]
     elif broker == "rabbitmq":
         queues = readiness.get("quorum_queues", [])
-        if len(queues) != 12 or any(len(q.get("members", [])) != 3 for q in queues):
+        if len(queues) != (24 if row.get("followers") else 12) or any(
+            len(q.get("members", [])) != 3 for q in queues
+        ):
             return ["missing RabbitMQ quorum membership"]
     elif broker == "artemis" and evidence.get("mirrors_read_back") != 2:
         return ["missing independent readback on both Artemis mirrors"]
     return []
+
+
+def follower_evidence(row):
+    n = row.get("followers", 0)
+    if not n:
+        return ["unexpected live delivery evidence"] if "live" in row else []
+    result = row.get("result", {})
+    live = row.get("live", {})
+    copies = live.get("copies", [])
+    if n != 2 or len(copies) != n:
+        return ["expected two distinct live subscribers"]
+    for i, copy in enumerate(copies):
+        if any(copy.get(k) != result.get(k) or k not in result for k in ("events", "primed", "payload_bytes")):
+            return [f"incomplete live payload coverage for subscriber {i}"]
+        p = copy.get("send_to_delivery_ms", {})
+        values = [p.get(k, -1) for k in ("p50", "p99", "max")]
+        if values != sorted(values) or any(not math.isfinite(v) or v < 0 for v in values):
+            return [f"invalid live latency samples for subscriber {i}"]
+    drain = live.get("drain_seconds", -1)
+    return [] if math.isfinite(drain) and drain >= 0 else ["invalid subscriber drain duration"]
 
 
 def audit_row(row, broker, streams, seed):
@@ -68,6 +90,8 @@ def audit_row(row, broker, streams, seed):
     readbacks = {"precog": 16 * (rounds + 2), "nats": 32, "redis": 32, "valkey": 32, "artemis": 36}
     if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":
         readbacks[broker] = streams * (rounds + 2)
+    if row.get("followers"):
+        readbacks.update(rabbitmq=None, artemis=24)
     if row.get("verified_payloads") != readbacks.get(broker, 12):
         problems.append("readback count does not cover every sample")
     nodes = row.get("containers", [])
@@ -94,7 +118,7 @@ def audit_row(row, broker, streams, seed):
     for key in ("driver_sha256", "runner_sha256"):
         if len(row.get(key, "")) != 64:
             problems.append(f"missing {key}")
-    return problems + durability_evidence(row, broker)
+    return problems + durability_evidence(row, broker) + follower_evidence(row)
 
 
 def audit(directory):
@@ -103,6 +127,8 @@ def audit(directory):
     signatures = {}
     versions = set()
     pending = []
+    args = plan.get("runner_args", [])
+    followers = int(args[args.index("--followers") + 1]) if "--followers" in args else 0
     for repeat, broker, streams in plan["cases"]:
         case = f"{broker}-{streams}-r{repeat}"
         path = directory / f"{case}.json"
@@ -113,6 +139,8 @@ def audit(directory):
             row = json.loads(path.read_text())
             problems = audit_row(row, broker, streams, plan["seed"])
             if not problems:
+                if row.get("followers", 0) != followers:
+                    problems.append("subscriber count differs from the plan")
                 result = row["result"]
                 chosen = (row["rounds"], row["workers"], result["payload_bytes"], result["event_kinds"])
                 if chosen != signatures.setdefault(streams, chosen):

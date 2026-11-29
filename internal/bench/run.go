@@ -66,6 +66,10 @@ type stage struct {
 }
 
 func Run(ctx context.Context, cfg Config, newPublisher func(int) Publisher, phase func(string)) (Result, error) {
+	return RunLive(ctx, cfg, newPublisher, phase, nil)
+}
+
+func RunLive(ctx context.Context, cfg Config, newPublisher func(int) Publisher, phase func(string), live *Live) (Result, error) {
 	if err := cfg.Validate(); err != nil {
 		return Result{}, err
 	}
@@ -93,6 +97,9 @@ func Run(ctx context.Context, cfg Config, newPublisher func(int) Publisher, phas
 						}
 						name := workload.Name(cfg.Namespace, uint32(i))
 						event := g.Event(uint32(i), uint64(seq))
+						if live != nil {
+							live.Before(event)
+						}
 						begin := time.Now()
 						err := publisher.Append(ctx, name, event)
 						elapsed := time.Since(begin)
@@ -123,6 +130,14 @@ func Run(ctx context.Context, cfg Config, newPublisher func(int) Publisher, phas
 		return Result{}, err
 	}
 	primeSeconds := time.Since(start).Seconds()
+	if live != nil {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		err := live.Wait(ctx, PrimingEvents)
+		cancel()
+		if err != nil {
+			return Result{}, fmt.Errorf("prime both subscribers: %w", err)
+		}
+	}
 	if phase != nil {
 		phase("measure")
 	}

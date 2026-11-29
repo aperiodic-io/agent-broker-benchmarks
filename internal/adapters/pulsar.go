@@ -88,6 +88,7 @@ func openPulsar(ctx context.Context, nodes []string, namespace string) (Target, 
 		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
 			return verifyPulsar(ctx, cl, topicAddress, metadata.Partitions, cfg)
 		},
+		Follow: pulsarFollowers(cl, topicAddress, metadata.Partitions),
 		Evidence: map[string]any{"api": "Pulsar persistent producer receipt", "partitions": metadata.Partitions,
 			"bookkeeper_ensemble": persistence.Ensemble, "bookkeeper_write_quorum": persistence.Write,
 			"bookkeeper_ack_quorum": persistence.Ack, "required_bookie_setting": "journalSyncData=true",

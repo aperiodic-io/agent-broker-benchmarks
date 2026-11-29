@@ -21,6 +21,7 @@ func run() error {
 	broker := flag.String("broker", "", "broker adapter")
 	endpoints := flag.String("endpoints", "", "three comma-separated broker endpoints")
 	corpus := flag.Bool("corpus", false, "emit generated JSON records instead of connecting")
+	followers := flag.Int("followers", 0, "independent live subscribers per stream (0 or 2)")
 	cfg := bench.Config{}
 	flag.StringVar(&cfg.Namespace, "namespace", "run", "fresh name prefix")
 	flag.IntVar(&cfg.Streams, "streams", 100, "simultaneous logical streams")
@@ -31,6 +32,9 @@ func run() error {
 	flag.Parse()
 	if err := cfg.Validate(); err != nil {
 		return err
+	}
+	if *followers != 0 && (*followers != bench.LiveCopies || cfg.Streams*(cfg.Rounds+bench.PrimingEvents) > 2_000_000) {
+		return errors.New("live workload requires two subscribers and at most two million events per copy")
 	}
 	enc := json.NewEncoder(os.Stdout)
 	if *corpus {
@@ -52,20 +56,30 @@ func run() error {
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 	target, err := adapters.Open(ctx, *broker, strings.Split(*endpoints, ","), cfg.Namespace,
-		os.Getenv("AGENT_BENCH_TOKEN"), min(cfg.Streams, cfg.Workers))
+		os.Getenv("AGENT_BENCH_TOKEN"), min(cfg.Streams, cfg.Workers), *followers != 0)
 	if err != nil {
 		return err
 	}
 	defer target.Close()
+	var live *bench.Live
+	if *followers != 0 {
+		live = bench.NewLive(cfg)
+		liveCtx, closeFollowers, err := live.Open(ctx, target.Follow)
+		if err != nil {
+			return err
+		}
+		defer closeFollowers()
+		ctx = liveCtx
+	}
 	var encodeErr error
-	measured, err := bench.Run(ctx, cfg, target.Writer, func(name string) {
+	measured, err := bench.RunLive(ctx, cfg, target.Writer, func(name string) {
 		if encodeErr == nil {
 			encodeErr = enc.Encode(map[string]string{"type": "phase", "phase": name})
 			if encodeErr != nil {
 				cancel()
 			}
 		}
-	})
+	}, live)
 	if encodeErr != nil {
 		return encodeErr
 	}
@@ -74,6 +88,23 @@ func run() error {
 	}
 	output := map[string]any{"type": "result", "broker": *broker, "evidence": target.Evidence,
 		"verified_payloads": nil, "result": measured}
+	if live != nil {
+		if err := enc.Encode(map[string]string{"type": "phase", "phase": "drain"}); err != nil {
+			return err
+		}
+		start := time.Now()
+		drain, done := context.WithTimeout(ctx, 2*time.Minute)
+		err := live.Wait(drain, cfg.Rounds+bench.PrimingEvents)
+		done()
+		elapsed := time.Since(start).Seconds()
+		report := live.Report()
+		report.DrainSeconds = elapsed
+		output["live"] = report
+		if err != nil {
+			output["verification_error"] = err.Error()
+			return errors.Join(err, enc.Encode(output))
+		}
+	}
 	if target.Verify != nil {
 		if err := enc.Encode(map[string]string{"type": "phase", "phase": "verify"}); err != nil {
 			return err
