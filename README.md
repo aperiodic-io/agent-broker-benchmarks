@@ -5,14 +5,15 @@ metric is acknowledged events per second for 100, 1,000, 10,000, and 50,000 conc
 logical streams. Payload MiB/s, acknowledgment latency, CPU use and per-node memory are
 recorded alongside it.
 
-The benchmark is in development. Prototype measurements and failed attempts are kept
-with their run configuration. A ranked result requires three broker nodes and evidence
+The first full campaign covers 132 attempts at four stream counts. A ranked result
+requires three broker nodes and evidence
 that the measured acknowledgment follows stable storage on at least two nodes.
 
 - [Methodology and admission criteria](docs/methodology.md)
 - [Workload research and reproducibility](docs/workload.md)
 - [Broker qualification](docs/brokers.md)
 - [Design implications for Precog and the MQTT comparison](docs/design-notes.md)
+- [November 29 campaign, raw measurements and audit](results/2026-11-29/README.md)
 - [Interoperability pilot and raw results](results/pilot/README.md)
 
 ## Build and run a local check

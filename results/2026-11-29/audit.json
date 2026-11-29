@@ -1,0 +1,37 @@
+{
+  "planned": 132,
+  "valid_rows": 122,
+  "pending": [],
+  "findings": {
+    "robustmq-100-r1": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 101001 events across 12 partitions, expected 101000 across 12\n"
+    ],
+    "robustmq-10000-r1": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 160021 events across 12 partitions, expected 160000 across 12\n"
+    ],
+    "robustmq-50000-r1": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 800161 events across 12 partitions, expected 800000 across 12\n"
+    ],
+    "robustmq-1000-r2": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 114013 events across 12 partitions, expected 114000 across 12\n"
+    ],
+    "robustmq-50000-r2": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 800206 events across 12 partitions, expected 800000 across 12\n"
+    ],
+    "robustmq-10000-r2": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 160018 events across 12 partitions, expected 160000 across 12\n"
+    ],
+    "robustmq-100-r2": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 101029 events across 12 partitions, expected 101000 across 12\n"
+    ],
+    "robustmq-10000-r3": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 160020 events across 12 partitions, expected 160000 across 12\n"
+    ],
+    "robustmq-50000-r3": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 800250 events across 12 partitions, expected 800000 across 12\n"
+    ],
+    "robustmq-1000-r3": [
+      "driver status 1: untimed readback after 0 verified events: Kafka wire log has 114031 events across 12 partitions, expected 114000 across 12\n"
+    ]
+  }
+}
