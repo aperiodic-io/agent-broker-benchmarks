@@ -5,17 +5,20 @@ stream count. Precog plus nine external systems passed all 12 attempts each.
 RobustMQ passed two attempts and failed ten endpoint readback checks. Its two
 individual results remain in the evidence and are excluded from rankings.
 
-[Comparison with refreshed Precog main](summary-current-precog.md) ·
+[Latest comparison with Precog main](summary-current-precog.md) ·
 [Original throughput, latency, CPU and memory table](summary.md) · [JSON medians and ranges](summary.json) ·
 [Raw runs and logs](raw-runs.tar.gz) · [Audit findings](audit.json)
 
 The reference server was Precog `f96ff205e40861819e073a52d857caa48842a544`,
 the upstream `main` revision when the campaign started. The runner and driver
 were built from benchmark revision `28d5497e1bc5d8e326ee98d0b801282ec5d39a78`.
-The [Precog main refresh](precog-main/README.md) reran all twelve reference cells
-with the newer upstream revision `d1c5957461ba419697adfc4cc5dd2418e974ea8c`.
+The [latest Precog main refresh](precog-main-8723caa/README.md) repeats all
+twelve reference cells at upstream revision
+`8723caa370e5a27eef68a719ea519cbb79191b63`. The [previous refresh](precog-main/README.md)
+and its [comparison](precog-main/comparison.md) preserve the results at
+`d1c5957461ba419697adfc4cc5dd2418e974ea8c`.
 
-## What the measurements show
+## What the previous comparison showed
 
 - With the refreshed reference, Precog led the measured setups at 100 and 1,000
   logical streams at 19,730 and 18,800 events/s. At 10,000, Precog and Redpanda had overlapping throughput

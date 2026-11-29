@@ -13,6 +13,7 @@ that the measured acknowledgment follows stable storage on at least two nodes.
 - [Workload research and reproducibility](docs/workload.md)
 - [Broker qualification](docs/brokers.md)
 - [Design implications for Precog and the MQTT comparison](docs/design-notes.md)
+- [Latest Precog main refresh and broker comparison](results/2026-11-29/precog-main-8723caa/README.md)
 - [November 29 campaign, raw measurements and audit](results/2026-11-29/README.md)
 - [Interoperability pilot and raw results](results/pilot/README.md)
 
@@ -49,12 +50,12 @@ It writes no broker logs or raw data into published results on a normal run.
 ```sh
 sh orchestration/fetch-nats.sh
 git clone https://github.com/aperiodic-io/precog.git ../precog-source
-git -C ../precog-source switch --detach f96ff205e40861819e073a52d857caa48842a544
-(cd ../precog-source && cargo build --release --locked -p precog-mesh --bin precog-node)
+git -C ../precog-source switch --detach 8723caa370e5a27eef68a719ea519cbb79191b63
+(cd ../precog-source && cargo build --release --locked -p precog-cluster --bin precog-node)
 python3 orchestration/matrix.py --out results/local/durable --repetitions 3 \
   --brokers precog robustmq nats redpanda iggy kafka redis rabbitmq pulsar artemis valkey -- \
   --precog-binary ../precog-source/target/release/precog-node \
-  --precog-revision f96ff205e40861819e073a52d857caa48842a544
+  --precog-revision 8723caa370e5a27eef68a719ea519cbb79191b63
 ```
 
 Each repetition runs the four cardinalities for every selected broker in a seeded

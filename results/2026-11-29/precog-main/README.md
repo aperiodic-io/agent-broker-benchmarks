@@ -9,7 +9,7 @@ table uses these new Precog rows alongside the original external-broker rows.
 The campaigns ran sequentially on the same host with the same benchmark binary,
 payload seed, cardinalities and resource limits.
 
-[Current comparison](../summary-current-precog.md) · [Precog-only metrics](summary.md) ·
+[Comparison at this revision](comparison.md) · [Precog-only metrics](summary.md) ·
 [Raw runs](raw-runs.tar.gz) · [Audit](audit.json)
 
 Check out benchmark revision `28d5497e1bc5d8e326ee98d0b801282ec5d39a78` and

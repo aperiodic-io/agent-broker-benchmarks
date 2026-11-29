@@ -1,5 +1,7 @@
 # Durable ingestion results
 
+Precog was rerun at `8723caa`. External broker results come from the original campaign. RobustMQ had fewer than three valid runs per cell and remains outside the rankings. [Latest Precog evidence](precog-main-8723caa/README.md) · [Original external-broker campaign](README.md)
+
 Values are medians of valid runs. Node memory columns use the highest node in each run.
 
 | Broker | Streams | Valid / attempted | Events/s median [range] | MiB/s | p99 ms | CPU cores cluster | Max node anon MiB | Max node charged MiB | Max node peak MiB |
@@ -20,10 +22,10 @@ Values are medians of valid runs. Node memory columns use the highest node in ea
 | nats | 1,000 | 3 / 3 | 10,850 [10,742–10,906] | 28.55 | 27.80 | 1.75 | 55.66 | 302.81 | 377.65 |
 | nats | 10,000 | 3 / 3 | 10,857 [10,708–11,038] | 28.52 | 28.46 | 1.56 | 71.47 | 361.34 | 478.73 |
 | nats | 50,000 | 3 / 3 | 10,241 [10,200–10,651] | 27.12 | 34.49 | 1.90 | 176.04 | 1668.68 | 2198.68 |
-| precog | 100 | 3 / 3 | 19,730 [18,509–19,959] | 51.20 | 18.79 | 3.27 | 115.86 | 405.87 | 493.23 |
-| precog | 1,000 | 3 / 3 | 18,800 [18,565–18,977] | 49.46 | 32.23 | 3.33 | 118.53 | 441.02 | 529.18 |
-| precog | 10,000 | 3 / 3 | 14,213 [13,838–14,280] | 37.34 | 54.70 | 2.99 | 168.66 | 576.61 | 722.66 |
-| precog | 50,000 | 3 / 3 | 10,422 [10,220–10,439] | 27.60 | 120.13 | 2.72 | 368.90 | 2116.64 | 2793.00 |
+| precog | 100 | 3 / 3 | 19,011 [18,542–19,223] | 49.34 | 13.68 | 3.38 | 109.38 | 395.59 | 488.47 |
+| precog | 1,000 | 3 / 3 | 16,787 [16,365–16,960] | 44.17 | 30.31 | 3.42 | 114.69 | 451.15 | 524.29 |
+| precog | 10,000 | 3 / 3 | 14,775 [14,398–14,821] | 38.82 | 34.13 | 3.31 | 168.06 | 574.35 | 714.66 |
+| precog | 50,000 | 3 / 3 | 12,003 [11,882–12,106] | 31.79 | 51.95 | 3.16 | 446.17 | 2271.04 | 2414.62 |
 | pulsar | 100 | 3 / 3 | 8,261 [8,240–8,512] | 21.44 | 37.75 | 5.51 | 409.43 | 1503.78 | 1761.39 |
 | pulsar | 1,000 | 3 / 3 | 9,488 [9,234–9,498] | 24.96 | 36.28 | 5.63 | 412.55 | 1517.42 | 1828.92 |
 | pulsar | 10,000 | 3 / 3 | 11,019 [10,633–11,237] | 28.95 | 30.69 | 5.47 | 418.32 | 1665.69 | 2024.93 |

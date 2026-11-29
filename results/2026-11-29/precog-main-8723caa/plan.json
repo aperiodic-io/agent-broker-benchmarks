@@ -1,0 +1,76 @@
+{
+  "cases": [
+    [
+      1,
+      "precog",
+      1000
+    ],
+    [
+      1,
+      "precog",
+      10000
+    ],
+    [
+      1,
+      "precog",
+      100
+    ],
+    [
+      1,
+      "precog",
+      50000
+    ],
+    [
+      2,
+      "precog",
+      50000
+    ],
+    [
+      2,
+      "precog",
+      1000
+    ],
+    [
+      2,
+      "precog",
+      10000
+    ],
+    [
+      2,
+      "precog",
+      100
+    ],
+    [
+      3,
+      "precog",
+      10000
+    ],
+    [
+      3,
+      "precog",
+      100
+    ],
+    [
+      3,
+      "precog",
+      1000
+    ],
+    [
+      3,
+      "precog",
+      50000
+    ]
+  ],
+  "seed": 20261128,
+  "runner_args": [
+    "--driver",
+    "/var/tmp/agent-broker-refresh.8HtXXn/agent-bench",
+    "--precog-binary",
+    "/var/tmp/agent-broker-refresh.8HtXXn/precog-node",
+    "--precog-revision",
+    "8723caa370e5a27eef68a719ea519cbb79191b63",
+    "--timeout",
+    "5400"
+  ],
+  "source_revision": "0a276ce9e56b9c443db4fce508d21879929994e9"
+}
