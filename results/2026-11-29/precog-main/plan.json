@@ -1,0 +1,74 @@
+{
+  "cases": [
+    [
+      1,
+      "precog",
+      1000
+    ],
+    [
+      1,
+      "precog",
+      10000
+    ],
+    [
+      1,
+      "precog",
+      100
+    ],
+    [
+      1,
+      "precog",
+      50000
+    ],
+    [
+      2,
+      "precog",
+      50000
+    ],
+    [
+      2,
+      "precog",
+      1000
+    ],
+    [
+      2,
+      "precog",
+      10000
+    ],
+    [
+      2,
+      "precog",
+      100
+    ],
+    [
+      3,
+      "precog",
+      10000
+    ],
+    [
+      3,
+      "precog",
+      100
+    ],
+    [
+      3,
+      "precog",
+      1000
+    ],
+    [
+      3,
+      "precog",
+      50000
+    ]
+  ],
+  "seed": 20261128,
+  "runner_args": [
+    "--driver",
+    "/root/agent-broker-benchmarks/bin/agent-bench-official",
+    "--precog-binary",
+    "/tmp/agent-bench-precog-main.vNbofc/target/release/precog-node",
+    "--precog-revision",
+    "d1c5957461ba419697adfc4cc5dd2418e974ea8c"
+  ],
+  "source_revision": "28d5497e1bc5d8e326ee98d0b801282ec5d39a78"
+}

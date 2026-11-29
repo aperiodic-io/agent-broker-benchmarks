@@ -5,26 +5,29 @@ stream count. Precog plus nine external systems passed all 12 attempts each.
 RobustMQ passed two attempts and failed ten endpoint readback checks. Its two
 individual results remain in the evidence and are excluded from rankings.
 
-[Throughput, latency, CPU and memory table](summary.md) · [JSON medians and ranges](summary.json) ·
+[Comparison with refreshed Precog main](summary-current-precog.md) ·
+[Original throughput, latency, CPU and memory table](summary.md) · [JSON medians and ranges](summary.json) ·
 [Raw runs and logs](raw-runs.tar.gz) · [Audit findings](audit.json)
 
 The reference server was Precog `f96ff205e40861819e073a52d857caa48842a544`,
 the upstream `main` revision when the campaign started. The runner and driver
 were built from benchmark revision `28d5497e1bc5d8e326ee98d0b801282ec5d39a78`.
+The [Precog main refresh](precog-main/README.md) reran all twelve reference cells
+with the newer upstream revision `d1c5957461ba419697adfc4cc5dd2418e974ea8c`.
 
 ## What the measurements show
 
-- At 100 and 1,000 logical streams, Precog led the measured setups at about
-  18,600 events/s. At 10,000, Precog and Redpanda had overlapping throughput
+- With the refreshed reference, Precog led the measured setups at 100 and 1,000
+  logical streams at 19,730 and 18,800 events/s. At 10,000, Precog and Redpanda had overlapping throughput
   ranges. Redpanda had lower p99 acknowledgment latency in that cell.
 - At 50,000, Pulsar reached 16,054 events/s, Redpanda 14,131, Artemis 10,854,
-  Precog 10,319 and JetStream 10,241. JetStream and Precog had overlapping
-  throughput ranges. Their p99 ACK latency medians were 34.49 ms and 115.44 ms.
+  Precog 10,422 and JetStream 10,241. JetStream and Precog had overlapping
+  throughput ranges. Their p99 ACK latency medians were 34.49 ms and 120.13 ms.
   Pulsar, Redpanda and Iggy share fixed physical partitions. Precog offers native
   per-stream reads, and JetStream can address each stream by subject.
 - JetStream had the lowest 50,000-stream anonymous memory in the highest
   node per run at 176 MiB. At that size, the corresponding Precog value was
-  370 MiB. Their charged-memory peaks were about 2.15 and 2.73 GiB respectively,
+  369 MiB. Their charged-memory peaks were about 2.15 and 2.73 GiB respectively,
   including filesystem cache. Across all valid runs, the highest per-node
   peak was 5.57 GiB.
 
