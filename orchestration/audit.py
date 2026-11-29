@@ -66,6 +66,8 @@ def audit_row(row, broker, streams, seed):
     if result.get("workload") != "agent-episode-v1":
         problems.append("unexpected workload")
     readbacks = {"precog": 16 * (rounds + 2), "nats": 32, "redis": 32, "valkey": 32, "artemis": 36}
+    if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":
+        readbacks[broker] = streams * (rounds + 2)
     if row.get("verified_payloads") != readbacks.get(broker, 12):
         problems.append("readback count does not cover every sample")
     nodes = row.get("containers", [])

@@ -671,7 +671,7 @@ def measure(deployment, opts, nodes):
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-        if process.returncode or not result:
+        if not result or (process.returncode and "verification_error" not in result):
             errors.seek(0)
             raise RuntimeError(f"driver status {process.returncode}: {errors.read().decode(errors='replace')[-4000:]}")
     done = [s for s in samples if s["phase"] == "done"]
@@ -686,6 +686,8 @@ def measure(deployment, opts, nodes):
         node["steady"] = {k: statistics.median(s["nodes"][i][k] for s in load[len(load)//2:])
                           for k in ("anon_mib", "file_mib", "charged_mib")}
         node["cpu_cores_average"] = (done[0]["nodes"][i]["cpu_us"] - load[0]["nodes"][i]["cpu_us"]) / 1e6 / seconds
+    if "verification_error" in result:
+        result["error"] = result.pop("verification_error")
     return {**result, "resources": end, "samples": samples, "disk_free_floor_bytes": min_free}
 
 

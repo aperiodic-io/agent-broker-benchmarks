@@ -261,6 +261,7 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 					return 0, errors.New("RobustMQ partition leadership changed; its forwarding path weakens acks=all")
 				}
 				evidence["partition_leaders_after"] = observed
+				return verifyRobustLog(ctx, admin, nodes, topic, cfg, evidence)
 			}
 			return verifyKafka(ctx, admin, nodes, topic, cfg)
 		},

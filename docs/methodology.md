@@ -57,10 +57,14 @@ otherwise idle machine for comparisons and retain the pressure data with the res
 After timing, the driver verifies regenerated payload bytes. Precog replays all
 events on evenly spaced sampled streams. JetStream checks total messages and the
 first and last messages by sampled subject. Redis and Valkey check sampled stream
-lengths and the first and last payload. Kafka-compatible and partitioned logs
-sample partition tails. RabbitMQ checks total queue depth and samples queue heads.
+lengths and the first and last payload. Kafka, Redpanda, Iggy and Pulsar sample
+partition tails. RobustMQ scans the full log and checks each stream's regenerated
+payloads and sequence order. This distinguishes unused offsets from duplicate
+or missing records. RabbitMQ checks total queue depth and samples queue heads.
 Artemis samples queue heads on the source and both mirror targets. These checks
 exercise the live API. They run outside the measured interval.
+When timed ingestion finishes but readback fails, the result retains the observed
+metrics and the verification error. The summaries exclude those rates.
 
 Kafka, Redpanda, Iggy, RobustMQ and Pulsar share twelve physical partitions keyed
 by the logical stream identifier. RabbitMQ and Artemis use twelve keyed queue

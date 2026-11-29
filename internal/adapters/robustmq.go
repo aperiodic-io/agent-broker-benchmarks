@@ -1,13 +1,18 @@
 package adapters
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"maps"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/bench"
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/workload"
 )
 
 func robustLeaders(response *kmsg.DescribeTopicPartitionsResponse, name string) (map[int32]partitionLeader, error) {
@@ -60,4 +65,109 @@ func robustLeaderSnapshot(ctx context.Context, cl *kgo.Client, topic string) (ma
 		}
 	}
 	return first, nil
+}
+
+type robustReadback struct {
+	cfg        bench.Config
+	generator  workload.Generator
+	next       []uint64
+	count      int
+	unique     int
+	duplicates int
+	outOfOrder int
+	seen       []uint64
+}
+
+func newRobustReadback(cfg bench.Config) *robustReadback {
+	return &robustReadback{cfg: cfg, generator: workload.New(cfg.Seed), next: make([]uint64, cfg.Streams),
+		seen: make([]uint64, (cfg.Streams*expectedEvents(cfg)+63)/64)}
+}
+
+func (r *robustReadback) add(record *kgo.Record) error {
+	id, seq, err := payloadIdentity(record.Value)
+	if err != nil {
+		return err
+	}
+	perStream := expectedEvents(r.cfg)
+	if id >= uint32(r.cfg.Streams) || seq >= uint64(perStream) ||
+		string(record.Key) != workload.Name(r.cfg.Namespace, id) ||
+		!bytes.Equal(record.Value, r.generator.Event(id, seq).Payload) {
+		return fmt.Errorf("unexpected payload at partition %d offset %d", record.Partition, record.Offset)
+	}
+	r.count++
+	index := int(id)*perStream + int(seq)
+	bit := uint64(1) << (index % 64)
+	if r.seen[index/64]&bit != 0 {
+		r.duplicates++
+		return nil
+	}
+	r.seen[index/64] |= bit
+	r.unique++
+	if seq != r.next[id] {
+		r.outOfOrder++
+	}
+	r.next[id] = max(r.next[id], seq+1)
+	return nil
+}
+
+func (r *robustReadback) complete() error {
+	expected := r.cfg.Streams * expectedEvents(r.cfg)
+	if expected == r.unique && r.duplicates == 0 && r.outOfOrder == 0 {
+		return nil
+	}
+	return fmt.Errorf("RobustMQ fetch returned %d records, %d unique, %d duplicate, %d missing, %d out of order",
+		r.count, r.unique, r.duplicates, expected-r.unique, r.outOfOrder)
+}
+
+func verifyRobustLog(ctx context.Context, admin *kadm.Client, nodes []string, topic string, cfg bench.Config,
+	evidence map[string]any) (int, error) {
+	listed, err := admin.ListEndOffsets(ctx, topic)
+	if err != nil {
+		return 0, err
+	}
+	if len(listed[topic]) != 12 {
+		return 0, fmt.Errorf("expected 12 RobustMQ partition end offsets, got %d", len(listed[topic]))
+	}
+	endings, offsets := map[int32]int64{}, map[int32]kgo.Offset{}
+	var offsetCount int64
+	for part, end := range listed[topic] {
+		if end.Err != nil || end.Offset < 0 {
+			return 0, fmt.Errorf("invalid RobustMQ end offset for partition %d: %+v", part, end)
+		}
+		offsetCount += end.Offset
+		if end.Offset > 0 {
+			endings[part] = end.Offset
+			offsets[part] = kgo.NewOffset().AtStart()
+		}
+	}
+	reader, err := kgo.NewClient(kgo.SeedBrokers(nodes...), kgo.FetchMaxBytes(4<<20),
+		kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{topic: offsets}))
+	if err != nil {
+		return 0, err
+	}
+	defer reader.Close()
+	readback := newRobustReadback(cfg)
+	for len(endings) > 0 {
+		fetches := reader.PollRecords(ctx, 1024)
+		if err := fetches.Err(); err != nil {
+			return readback.count, err
+		}
+		for _, record := range fetches.Records() {
+			end, pending := endings[record.Partition]
+			if !pending || record.Topic != topic || record.Offset >= end {
+				return readback.count, fmt.Errorf("unexpected RobustMQ readback at partition %d offset %d",
+					record.Partition, record.Offset)
+			}
+			if err := readback.add(record); err != nil {
+				return readback.count, err
+			}
+			if record.Offset == end-1 {
+				delete(endings, record.Partition)
+			}
+		}
+	}
+	evidence["readback_mode"] = "complete_payload_scan"
+	evidence["log_end_offsets_sum"] = offsetCount
+	evidence["unused_offsets"] = offsetCount - int64(readback.count)
+	return readback.count, readback.complete()
 }

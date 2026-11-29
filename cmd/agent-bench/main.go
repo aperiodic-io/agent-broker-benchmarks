@@ -72,21 +72,30 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var readback any
+	output := map[string]any{"type": "result", "broker": *broker, "evidence": target.Evidence,
+		"verified_payloads": nil, "result": measured}
 	if target.Verify != nil {
 		if err := enc.Encode(map[string]string{"type": "phase", "phase": "verify"}); err != nil {
 			return err
 		}
-		verify, done := context.WithTimeout(ctx, 60*time.Second)
+		verifyTimeout := 60 * time.Second
+		if *broker == "robustmq" {
+			verifyTimeout = 10 * time.Minute
+		}
+		verify, done := context.WithTimeout(ctx, verifyTimeout)
 		defer done()
 		count, err := target.Verify(verify, cfg)
+		output["verified_payloads"] = count
 		if err != nil {
-			return fmt.Errorf("untimed readback after %d verified events: %w", count, err)
+			failure := fmt.Errorf("untimed readback after %d inspected events: %w", count, err)
+			output["verification_error"] = failure.Error()
+			if encodeErr := enc.Encode(output); encodeErr != nil {
+				return errors.Join(failure, encodeErr)
+			}
+			return failure
 		}
-		readback = count
 	}
-	return enc.Encode(map[string]any{"type": "result", "broker": *broker, "evidence": target.Evidence,
-		"verified_payloads": readback, "result": measured})
+	return enc.Encode(output)
 }
 
 func main() {

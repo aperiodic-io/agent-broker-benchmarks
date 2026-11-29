@@ -3,7 +3,11 @@ package adapters
 import (
 	"testing"
 
+	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/bench"
+	"github.com/aperiodic-io/agent-broker-benchmarks/internal/workload"
 )
 
 func TestRobustMQRequiresObservableLeadershipEpochs(t *testing.T) {
@@ -22,5 +26,28 @@ func TestRobustMQRequiresObservableLeadershipEpochs(t *testing.T) {
 	topic.Partitions[0].LeaderEpoch = -1
 	if _, err := robustLeaders(response, name); err == nil {
 		t.Fatal("missing leader epoch was accepted")
+	}
+}
+
+func TestRobustMQReadbackDistinguishesHolesFromDuplicateEvents(t *testing.T) {
+	cfg := bench.Config{Namespace: "bench", Seed: 1, Streams: 1, Rounds: 1}
+	g := workload.New(cfg.Seed)
+	readback := newRobustReadback(cfg)
+	for sequence := uint64(0); sequence < 3; sequence++ {
+		record := &kgo.Record{Key: []byte(workload.Name(cfg.Namespace, 0)),
+			Value: g.Event(0, sequence).Payload, Offset: int64(sequence) * 2}
+		if err := readback.add(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := readback.complete(); err != nil {
+		t.Fatalf("valid records with unused offsets: %v", err)
+	}
+	if err := readback.add(&kgo.Record{Key: []byte(workload.Name(cfg.Namespace, 0)),
+		Value: g.Event(0, 1).Payload, Offset: 6}); err != nil {
+		t.Fatal(err)
+	}
+	if readback.count != 4 || readback.duplicates != 1 || readback.complete() == nil {
+		t.Fatalf("expected one duplicate among four records: %+v", readback)
 	}
 }
