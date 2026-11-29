@@ -70,11 +70,11 @@ The ingestion matrix can test the storage effects of those ideas. It cannot
 attribute an ingestion result to live fan-out, session churn, failover, or retention.
 Those workloads need their own measurements.
 
-The interoperability pilot gives Precog a starting point for profiling. Throughput
-fell from 19,850 events/s at 100 streams to 10,352 at 50,000 streams, and p99 rose
-from 18.48 ms to 124.99 ms. Cluster CPU use was lower in the larger cell. A
-repeatable first experiment is to split producer time into stream lookup, queue
-wait, local sync and peer completion, then compare warm and recently created
+The refreshed Precog comparison gives a starting point for profiling. Median
+throughput fell from 19,730 events/s at 100 streams to 10,422 at 50,000 streams,
+and median p99 rose from 18.79 ms to 120.13 ms. Average cluster CPU use was lower
+in the larger cell. Split producer time into stream lookup, queue wait, local sync
+and peer completion, then compare warm and recently created
 streams at a fixed record count. This can distinguish cardinality cost from
-the different history shapes and device wait in the pilot.
-[Pilot table](../results/pilot/summary.md)
+the different history shapes and device wait in the measured cells.
+[Current Precog table](../results/2026-11-29/precog-main/summary.md)

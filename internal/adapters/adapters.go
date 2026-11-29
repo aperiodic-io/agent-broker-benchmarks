@@ -177,8 +177,14 @@ func openRedis(ctx context.Context, nodes []string, workers int) (Target, error)
 }
 
 func openKafka(ctx context.Context, broker string, nodes []string, namespace string) (Target, error) {
-	cl, err := kgo.NewClient(kgo.SeedBrokers(nodes...), kgo.RequiredAcks(kgo.AllISRAcks()),
-		kgo.ProducerBatchCompression(kgo.NoCompression()), kgo.ProducerLinger(0), kgo.RecordRetries(0))
+	opts := []kgo.Opt{kgo.SeedBrokers(nodes...), kgo.RequiredAcks(kgo.AllISRAcks()),
+		kgo.ProducerBatchCompression(kgo.NoCompression()), kgo.ProducerLinger(0), kgo.RecordRetries(0)}
+	if broker == "robustmq" {
+		// With idempotence enabled, franz-go can resend a batch whose first
+		// transmission received no definitive reply even with RecordRetries(0).
+		opts = append(opts, kgo.DisableIdempotentWrite(), kgo.RequestRetries(0))
+	}
+	cl, err := kgo.NewClient(opts...)
 	if err != nil {
 		return Target{}, err
 	}
@@ -243,6 +249,9 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 		"minimum_stable_copies": 2, "topic": topic, "topic_config": cfg, "partition_leaders": initialLeaders}
 	if broker == "robustmq" {
 		evidence["required_storage"] = "ext4 synchronous inodes"
+		evidence["producer_idempotence"] = false
+		evidence["producer_record_retries"] = 0
+		evidence["request_retries"] = 0
 	}
 	return Target{
 		Writer: func(_ int) bench.Publisher {

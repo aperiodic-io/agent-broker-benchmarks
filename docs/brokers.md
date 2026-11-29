@@ -26,3 +26,10 @@ verified follower-side stable-storage condition for a successful publish. Valkey
 configurable local and replica AOF barrier and replaces RocketMQ in the matrix.
 [RocketMQ storage](https://github.com/apache/rocketmq/blob/develop/docs/en/Design_Store.md) ·
 [RocketMQ HA follower](https://github.com/apache/rocketmq/blob/develop/store/src/main/java/org/apache/rocketmq/store/ha/autoswitch/AutoSwitchHAClient.java)
+
+The current RobustMQ adapter disables franz-go producer idempotence and record
+and request retries. With idempotence enabled, franz-go can resend a batch
+that received no definitive response despite a zero record-retry setting.
+The no-replay setup keeps the same server durability and full replay checks.
+[franz-go producer retry option](https://github.com/twmb/franz-go/blob/v1.20.4/pkg/kgo/config.go#L1157-L1174) ·
+[RobustMQ replay investigation](../results/2026-11-29/robustmq/README.md)
