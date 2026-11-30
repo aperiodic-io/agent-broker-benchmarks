@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 	"time"
 
 	precog "github.com/aperiodic-io/precog-client/go"
@@ -24,7 +25,7 @@ type Target struct {
 	Writer   func(int) bench.Publisher
 	Close    func()
 	Evidence map[string]any
-	Verify   func(context.Context, bench.Config) (int, error)
+	Verify   func(context.Context, bench.Expect) (int, error)
 	Follow   bench.OpenFollower
 }
 
@@ -34,6 +35,19 @@ func (f writer) Append(ctx context.Context, name string, event workload.Event) e
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	return f(ctx, name, event)
+}
+
+// batchWriter adds a native multi-record append whose one acknowledgment
+// covers every record under the same durability barrier as Append.
+type batchWriter struct {
+	writer
+	batch func(context.Context, string, []workload.Event) error
+}
+
+func (w batchWriter) AppendBatch(ctx context.Context, name string, events []workload.Event) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return w.batch(ctx, name, events)
 }
 
 func Open(ctx context.Context, broker string, nodes []string, namespace, token string, workers int, live bool) (Target, error) {
@@ -102,8 +116,8 @@ func openNATS(ctx context.Context, nodes []string, namespace string) (Target, er
 		},
 		Close:  conn.Close,
 		Follow: natsFollowers(stream),
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
-			return verifyNATS(ctx, stream, cfg)
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
+			return verifyNATS(ctx, stream, exp)
 		},
 		Evidence: map[string]any{"api": "JetStream publish ack", "stream": info.Config.Name,
 			"storage": "file", "replicas": info.Config.Replicas, "required_server_setting": "sync_interval=always"},
@@ -150,12 +164,16 @@ func openRedis(ctx context.Context, nodes []string, workers int) (Target, error)
 	}
 	return Target{
 		Writer: func(i int) bench.Publisher {
-			return writer(func(ctx context.Context, name string, ev workload.Event) error {
-				// Both commands must run on the same connection outside MULTI. A timeout
-				// can return a valid but insufficient count, which is a failed append.
+			// Every command must run on the same connection outside MULTI. WAITAOF
+			// covers all earlier writes of the connection, so one barrier after
+			// several XADDs proves each of them. A timeout can return a valid but
+			// insufficient count, which is a failed append.
+			batch := func(ctx context.Context, name string, events []workload.Event) error {
 				var barrier *redis.Cmd
 				_, err := conns[i].Pipelined(ctx, func(pipe redis.Pipeliner) error {
-					pipe.XAdd(ctx, &redis.XAddArgs{Stream: name, Values: []any{"event", ev.Payload}})
+					for _, ev := range events {
+						pipe.XAdd(ctx, &redis.XAddArgs{Stream: name, Values: []any{"event", ev.Payload}})
+					}
 					barrier = pipe.Do(ctx, "WAITAOF", 1, 1, 10000)
 					return nil
 				})
@@ -167,12 +185,15 @@ func openRedis(ctx context.Context, nodes []string, workers int) (Target, error)
 					return fmt.Errorf("WAITAOF did not prove primary plus replica: %v %w", copies, err)
 				}
 				return nil
-			})
+			}
+			return batchWriter{writer: func(ctx context.Context, name string, ev workload.Event) error {
+				return batch(ctx, name, []workload.Event{ev})
+			}, batch: batch}
 		},
 		Close:  closeAll,
 		Follow: redisFollowers(nodes[0]),
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
-			return verifyRedis(ctx, clients[0], cfg)
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
+			return verifyRedis(ctx, clients[0], exp)
 		},
 		Evidence: map[string]any{"api": "XADD then WAITAOF on the same connection", "local_fsync": 1,
 			"replica_fsync": 1, "servers": 3, "appendfsync": "always"},
@@ -264,7 +285,7 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 		},
 		Close:  cl.Close,
 		Follow: kafkaFollowers(nodes, topic, 12),
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
 			if broker == "robustmq" {
 				observed, err := robustLeaderSnapshot(ctx, cl, topic)
 				if err != nil {
@@ -274,9 +295,9 @@ func openKafka(ctx context.Context, broker string, nodes []string, namespace str
 					return 0, errors.New("RobustMQ partition leadership changed; its forwarding path weakens acks=all")
 				}
 				evidence["partition_leaders_after"] = observed
-				return verifyRobustLog(ctx, admin, nodes, topic, cfg, evidence)
+				return verifyRobustLog(ctx, admin, nodes, topic, exp, evidence)
 			}
-			return verifyKafka(ctx, admin, nodes, topic, cfg)
+			return verifyKafka(ctx, admin, nodes, topic, exp)
 		},
 		Evidence: evidence,
 	}, nil
@@ -334,24 +355,45 @@ func openPrecog(nodes []string, token string) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
+	// One producer (writer log) per stream, shared by every writer. A stream
+	// never has two appends in flight, so a producer is never used concurrently.
+	var mu sync.Mutex
+	producers := map[string]*precog.Producer{}
+	producer := func(name string) *precog.Producer {
+		mu.Lock()
+		defer mu.Unlock()
+		p := producers[name]
+		if p == nil {
+			p = cl.Producer(name, "agent")
+			p.SetCompression(false)
+			producers[name] = p
+		}
+		return p
+	}
+	// Put buffers records and Sync sends them as one batch in one append request,
+	// acknowledged once durable on two nodes.
+	batch := func(ctx context.Context, name string, events []workload.Event) error {
+		p := producer(name)
+		for _, ev := range events {
+			p.Put(ev.Sequence, nil, ev.Payload)
+			if p.IsFull() { // Over the client's batch limit: a second request.
+				if err := p.Flush(ctx); err != nil {
+					return err
+				}
+			}
+		}
+		return p.Sync(ctx)
+	}
 	return Target{
 		Writer: func(_ int) bench.Publisher {
-			producers := map[string]*precog.Producer{}
-			return writer(func(ctx context.Context, name string, ev workload.Event) error {
-				p := producers[name]
-				if p == nil {
-					p = cl.Producer(name, "agent")
-					p.SetCompression(false)
-					producers[name] = p
-				}
-				p.Put(ev.Sequence, nil, ev.Payload)
-				return p.Sync(ctx)
-			})
+			return batchWriter{writer: func(ctx context.Context, name string, ev workload.Event) error {
+				return batch(ctx, name, []workload.Event{ev})
+			}, batch: batch}
 		},
 		Close:  func() { _ = cl.Close() },
 		Follow: precogFollowers(nodes, token),
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
-			return verifyPrecog(ctx, cl, cfg)
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
+			return verifyPrecog(ctx, cl, exp)
 		},
 		Evidence: map[string]any{"api": "Producer.Sync", "stable_copies": 2, "storage_nodes": 3,
 			"required_server_setting": "flush_delay_ms=0"},

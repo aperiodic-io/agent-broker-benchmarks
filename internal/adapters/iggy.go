@@ -110,15 +110,15 @@ func openIggy(ctx context.Context, nodes []string, namespace, token string, work
 		},
 		Close:  closeAll,
 		Follow: iggyFollowers(connect, streamID, topicID, partitions),
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
-			return verifyIggy(ctx, admin, streamID, topicID, cfg)
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
+			return verifyIggy(ctx, admin, streamID, topicID, exp)
 		},
 		Evidence: map[string]any{"api": "Iggy TCP SendMessages", "durability": "persisted",
 			"members": meta.Nodes, "partitions": live.PartitionsCount, "stable_copies": 2},
 	}, nil
 }
 
-func verifyIggy(ctx context.Context, client iggy.Client, stream, topic iggy.Identifier, cfg bench.Config) (int, error) {
+func verifyIggy(ctx context.Context, client iggy.Client, stream, topic iggy.Identifier, exp bench.Expect) (int, error) {
 	info, err := client.GetTopic(ctx, stream, topic)
 	if err != nil {
 		return 0, err
@@ -142,7 +142,7 @@ func verifyIggy(ctx context.Context, client iggy.Client, stream, topic iggy.Iden
 		if err != nil {
 			return count, err
 		}
-		if err := verifyReadback(cfg, workload.Name(cfg.Namespace, key), payload); err != nil {
+		if err := verifyReadback(exp, workload.Name(exp.Namespace, key), payload); err != nil {
 			return count, err
 		}
 		count++
