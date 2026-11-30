@@ -25,6 +25,7 @@ that the measured acknowledgment follows stable storage on at least two nodes.
 - [Workload research and reproducibility](docs/workload.md)
 - [Broker qualification](docs/brokers.md)
 - [Design implications for Precog and the MQTT comparison](docs/design-notes.md)
+- [Precog and Redpanda at measured agent timing (smoke run, not publishable)](results/2026-11-30/timed-smoke-precog-f22665a/README.md)
 - [Latest Precog retest with two live subscribers and a matched control](results/live-2026-11-30-precog-9c1e02c/README.md)
 - [Two-live-subscriber campaign and raw results](results/live-2026-11-29/README.md)
 - [November 29 Precog zero-subscriber refresh and broker comparison](results/2026-11-29/precog-main-8723caa/README.md)
