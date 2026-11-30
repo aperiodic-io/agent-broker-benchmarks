@@ -13,7 +13,7 @@ that the measured acknowledgment follows stable storage on at least two nodes.
 - [Workload research and reproducibility](docs/workload.md)
 - [Broker qualification](docs/brokers.md)
 - [Design implications for Precog and the MQTT comparison](docs/design-notes.md)
-- [Latest Precog retest with two live subscribers and a matched control](results/live-2026-11-30-precog-f024e98/README.md)
+- [Latest Precog retest with two live subscribers and a matched control](results/live-2026-11-30-precog-9c1e02c/README.md)
 - [Two-live-subscriber campaign and raw results](results/live-2026-11-29/README.md)
 - [November 29 Precog zero-subscriber refresh and broker comparison](results/2026-11-29/precog-main-8723caa/README.md)
 - [November 29 campaign, raw measurements and audit](results/2026-11-29/README.md)
@@ -52,12 +52,12 @@ It writes no broker logs or raw data into published results on a normal run.
 ```sh
 sh orchestration/fetch-nats.sh
 git clone https://github.com/aperiodic-io/precog.git ../precog-source
-git -C ../precog-source switch --detach f024e985eccecd7ff447ebd70f5eb460fde8d9c7
+git -C ../precog-source switch --detach 9c1e02c364789d40ee4c5a84656c332afa59eb59
 (cd ../precog-source && cargo build --release --locked -p precog-cluster --bin precog-node)
 python3 orchestration/matrix.py --out results/local/durable --repetitions 3 \
   --brokers precog robustmq nats redpanda iggy kafka redis rabbitmq pulsar artemis valkey -- \
   --precog-binary ../precog-source/target/release/precog-node \
-  --precog-revision f024e985eccecd7ff447ebd70f5eb460fde8d9c7
+  --precog-revision 9c1e02c364789d40ee4c5a84656c332afa59eb59
 ```
 
 Each repetition runs the four cardinalities for every selected broker in a seeded
