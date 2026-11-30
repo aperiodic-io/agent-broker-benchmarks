@@ -13,6 +13,7 @@ that the measured acknowledgment follows stable storage on at least two nodes.
 - [Workload research and reproducibility](docs/workload.md)
 - [Broker qualification](docs/brokers.md)
 - [Design implications for Precog and the MQTT comparison](docs/design-notes.md)
+- [Two-live-subscriber campaign and raw results](results/live-2026-11-29/README.md)
 - [Latest Precog main refresh and broker comparison](results/2026-11-29/precog-main-8723caa/README.md)
 - [November 29 campaign, raw measurements and audit](results/2026-11-29/README.md)
 - [Interoperability pilot and raw results](results/pilot/README.md)
