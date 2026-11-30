@@ -67,3 +67,10 @@ class TimedAudit(unittest.TestCase):
         row = timed()
         row["verified_payloads"] = 699
         self.assertIn("readback count does not cover every sample", self.problems(row))
+
+
+class Smoke(unittest.TestCase):
+    def test_smoke_rows_are_never_publishable(self):
+        row = timed()
+        row["smoke"] = {"cgroup": "v1"}
+        self.assertIn("smoke", " ".join(audit_row(row, "precog", 1000, 22, "agent-paced-v1")))

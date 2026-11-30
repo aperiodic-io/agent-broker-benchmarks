@@ -90,6 +90,7 @@ def summarize_timed(rows):
         good = [r for r in attempts if valid(r)]
         limited = [r for r in attempts if r.get("result", {}).get("client_limited")]
         cell = {"broker": broker, "sessions": sessions, "profile": attempts[0].get("profile"),
+                **({"smoke": True} if any("smoke" in r for r in attempts) else {}),
                 "successful": len(good), "failed": len(attempts) - len(good), "client_limited": len(limited)}
         if good:
             results = [r["result"] for r in good]
@@ -140,7 +141,12 @@ def capacity(cells):
 def markdown_timed(cells):
     profile = next((c["profile"] for c in cells if c.get("profile")), "timed")
     target = next((c["p99_target_ms"] for c in cells if "p99_target_ms" in c), 50)
-    lines = [f"# Session capacity: {profile}", "",
+    lines = [f"# Session capacity: {profile}", ""]
+    if any(c.get("smoke") for c in cells):
+        lines += ["**Smoke run.** Brokers were unpinned, shared the client's CPUs and had a reduced memory "
+                  "budget on a cgroup v1 host. These cells only show that each broker runs the profile; they "
+                  "are not comparable with the published matrix and the audit rejects them.", ""]
+    lines += [
              f"Capacity is the largest swept number of concurrent sessions served with a median p99 "
              f"scheduled-to-ack latency of at most {target} ms, zero failed appends and no client-limited "
              "attempt at that or any smaller session count. Latency counts from each record's scheduled "

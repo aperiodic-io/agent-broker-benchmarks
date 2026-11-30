@@ -134,6 +134,8 @@ def audit_row(row, broker, streams, seed, profile=EPISODE):
         return [row["error"]]
     if "cleanup_errors" in row:
         return list(row["cleanup_errors"])
+    if "smoke" in row:
+        return ["smoke run: unpinned, shared client CPUs and a reduced memory budget; never publishable"]
     problems = []
     timed = profile in TIMED
     if (row.get("broker"), row.get("sessions" if timed else "streams"), row.get("seed")) != (broker, streams, seed):

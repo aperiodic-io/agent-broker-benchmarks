@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import resource
 import selectors
 import shutil
 import signal
@@ -25,6 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 GIB = 1 << 30
 MIB = 1 << 20
 BUDGET = 8 * GIB
+# --smoke: an unpinned, cgroup v1 deployment for checking that every broker runs.
+# Brokers keep their arguments and durability settings; the budget does not
+# match the published matrix, so the audit refuses smoke rows.
+SMOKE_BUDGET = 4608 * MIB
 EPISODE = "agent-episode-v1"
 TIMED = ("agent-paced-v1", "agent-burst-v1", "agent-deltas-v1")
 PROFILES = (EPISODE, *TIMED)
@@ -88,6 +93,22 @@ def fields(path):
     return {k: int(v) for k, v in (line.split() for line in path.read_text().splitlines())}
 
 
+def smoke_cgroup(relative):
+    root = Path("/sys/fs/cgroup")
+    return {kind: root / kind / relative.lstrip("/") for kind in ("cpu", "cpuacct", "cpuset", "memory")}
+
+
+def smoke_sample(group):
+    memory = fields(group["memory"] / "memory.stat")
+    return {"cpu_us": int((group["cpuacct"] / "cpuacct.usage").read_text()) // 1000,
+            "cpu_throttled_us": fields(group["cpu"] / "cpu.stat").get("throttled_time", 0) // 1000,
+            "anon_mib": memory["rss"] / MIB,
+            "file_mib": memory["cache"] / MIB,
+            "charged_mib": int((group["memory"] / "memory.usage_in_bytes").read_text()) / MIB,
+            "peak_mib": int((group["memory"] / "memory.max_usage_in_bytes").read_text()) / MIB,
+            "oom_kills": fields(group["memory"] / "memory.oom_control").get("oom_kill", 0)}
+
+
 def host_pressure():
     return {name: Path(f"/proc/pressure/{name}").read_text().strip()
             for name in ("cpu", "io", "memory") if Path(f"/proc/pressure/{name}").exists()}
@@ -113,8 +134,11 @@ class Deployment:
         cpu = self.opts.first_cpu + i * 2
         config = ["--cpus", "2", "--cpuset-cpus", f"{cpu}-{cpu + 1}",
                   "--memory", str(BUDGET), "--memory-swap", str(BUDGET)]
+        if self.opts.smoke:
+            config = ["--cpus", "2", "--memory", str(SMOKE_BUDGET), "--memory-swap", str(SMOKE_BUDGET)]
+        files = min(65536, resource.getrlimit(resource.RLIMIT_NOFILE)[1]) if self.opts.smoke else 65536
         options = ["--label", f"org.aperiodic.agent-bench={self.run_id}", "--network", self.network or "host",
-                   "--ulimit", "nofile=65536:65536", "--mount", f"type=bind,src={self.work},dst=/bench",
+                   "--ulimit", f"nofile={files}:{files}", "--mount", f"type=bind,src={self.work},dst=/bench",
                    "--log-opt", "max-size=8m", "--log-opt", "max-file=2", *config]
         if ip:
             options += ["--ip", ip, "--hostname", f"node{i}"]
@@ -138,10 +162,22 @@ class Deployment:
             raise RuntimeError(f"{name} exited during startup")
         data = Path(f"/proc/{pid}/cgroup").read_text()
         relative = next(line[3:] for line in data.splitlines() if line.startswith("0::"))
-        group = Path("/sys/fs/cgroup") / relative.lstrip("/")
-        limits = {f: (group / f).read_text().strip() for f in
-                  ("cpu.max", "memory.max", "memory.swap.max", "cpuset.cpus.effective")}
-        verify_budget(limits, cpu)
+        if self.opts.smoke:
+            group = smoke_cgroup(relative)
+            limits = {"cpu.max": f"{group['cpu'].joinpath('cpu.cfs_quota_us').read_text().strip()} "
+                                 f"{group['cpu'].joinpath('cpu.cfs_period_us').read_text().strip()}",
+                      "memory.max": group["memory"].joinpath("memory.limit_in_bytes").read_text().strip(),
+                      "memory.swap.max": str(int(group["memory"].joinpath("memory.memsw.limit_in_bytes")
+                                                 .read_text()) - int(group["memory"].joinpath(
+                                                     "memory.limit_in_bytes").read_text())),
+                      "cpuset.cpus.effective": group["cpuset"].joinpath("cpuset.effective_cpus").read_text().strip()}
+            if limits["memory.max"] != str(SMOKE_BUDGET) or limits["memory.swap.max"] != "0":
+                raise RuntimeError(f"smoke memory limits not applied: {limits}")
+        else:
+            group = Path("/sys/fs/cgroup") / relative.lstrip("/")
+            limits = {f: (group / f).read_text().strip() for f in
+                      ("cpu.max", "memory.max", "memory.swap.max", "cpuset.cpus.effective")}
+            verify_budget(limits, cpu)
         self.cgroups.append(group)
         redacted = {k: "<generated>" if k.endswith(("PASSWORD", "PASS", "SECRET")) else v
                     for k, v in (env or {}).items()}
@@ -592,6 +628,8 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
                 time.sleep(.5)
 
     def snapshot(self):
+        if self.opts.smoke:
+            return [smoke_sample(c) for c in self.cgroups]
         samples = []
         for c in self.cgroups:
             cpu = fields(c / "cpu.stat")
@@ -741,7 +779,9 @@ def options():
     p.add_argument("--driver", type=Path, default=ROOT / "bin/agent-bench")
     p.add_argument("--port", type=int, default=27310)
     p.add_argument("--first-cpu", type=int, default=2)
-    p.add_argument("--client-cpus", default="8-11")
+    p.add_argument("--client-cpus")
+    p.add_argument("--smoke", action="store_true",
+                   help="unpinned cgroup v1 check that a broker runs; never publishable")
     p.add_argument("--data-root", type=Path, default=Path("/var/tmp"))
     p.add_argument("--reserve-gib", type=int, default=8)
     p.add_argument("--timeout", type=int, default=3600)
@@ -766,10 +806,14 @@ def options():
         opts.workers = opts.workers or 128
         if opts.rounds is None:
             opts.rounds = max(14, ((100000 + (opts.streams * 14) - 1) // (opts.streams * 14)) * 14)
-    brokers = set(range(opts.first_cpu, opts.first_cpu + 6))
-    clients = cpu_set(opts.client_cpus)
-    if brokers & clients or not brokers | clients <= os.sched_getaffinity(0):
-        p.error("broker and client CPUs must be available and disjoint")
+    if opts.smoke:
+        opts.client_cpus = opts.client_cpus or ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    else:
+        opts.client_cpus = opts.client_cpus or "8-11"
+        brokers = set(range(opts.first_cpu, opts.first_cpu + 6))
+        clients = cpu_set(opts.client_cpus)
+        if brokers & clients or not brokers | clients <= os.sched_getaffinity(0):
+            p.error("broker and client CPUs must be available and disjoint")
     if opts.broker == "precog" and (not opts.precog_binary or
                                   not re.fullmatch("[0-9a-f]{40}", opts.precog_revision or "")):
         p.error("Precog needs a binary and its full source revision")
@@ -821,6 +865,10 @@ def run(opts):
     row = {"schema": 1, "broker": opts.broker, "profile": opts.profile, "seed": opts.seed,
            "namespace": opts.namespace, "workers": opts.workers, "client_cpus": opts.client_cpus,
            **timed_fields(opts),
+           **({"smoke": {"cpus_per_node": 2, "cpu_pinning": False, "memory_per_node_bytes": SMOKE_BUDGET,
+                         "cgroup": "v1", "shared_client_cpus": opts.client_cpus,
+                         "nofile": min(65536, resource.getrlimit(resource.RLIMIT_NOFILE)[1]),
+                         "host_cpus": os.cpu_count()}} if opts.smoke else {}),
            "precog_revision": opts.precog_revision if opts.broker == "precog" else None,
            "platform": {k: v for k, v in platform.uname()._asdict().items() if k != "node"},
            "cpu": json.loads(command("lscpu", "-J")),
