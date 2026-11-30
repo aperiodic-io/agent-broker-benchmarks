@@ -25,6 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 GIB = 1 << 30
 MIB = 1 << 20
 BUDGET = 8 * GIB
+EPISODE = "agent-episode-v1"
+TIMED = ("agent-paced-v1", "agent-burst-v1", "agent-deltas-v1")
+PROFILES = (EPISODE, *TIMED)
 NATS_REVISION = "v2.15.4-RC.1"
 NATS_BINARY_SHA256 = "e30e37238fb6e8b3ed1a43bfe20c6230e6dafc7220afac32722a1095bb785e84"
 DEBIAN = "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
@@ -628,13 +631,24 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
             row["broker_logs"] = logs
 
 
-def measure(deployment, opts, nodes):
+def driver_args(opts, nodes):
     args = [str(opts.driver), "-broker", opts.broker, "-endpoints", ",".join(nodes),
-            "-namespace", opts.namespace, "-streams", str(opts.streams),
-            "-rounds", str(opts.rounds), "-workers", str(opts.workers), "-seed", str(opts.seed),
+            "-namespace", opts.namespace, "-workers", str(opts.workers), "-seed", str(opts.seed),
             "-timeout", f"{opts.timeout}s"]
+    if opts.profile in TIMED:
+        return args + ["-profile", opts.profile, "-sessions", str(opts.sessions),
+                       "-warmup", f"{opts.warmup}s", "-duration", f"{opts.duration}s",
+                       "-gap-cap", f"{opts.gap_cap}s", "-burst-window", f"{opts.burst_window_ms}ms",
+                       "-linger", f"{opts.linger_ms}ms", "-p99-target", f"{opts.p99_target_ms}ms",
+                       "-max-lag", f"{opts.max_lag_ms}ms"]
+    args += ["-streams", str(opts.streams), "-rounds", str(opts.rounds)]
     if opts.followers:
         args.extend(("-followers", str(opts.followers)))
+    return args
+
+
+def measure(deployment, opts, nodes):
+    args = driver_args(opts, nodes)
     env = {**os.environ, "AGENT_BENCH_TOKEN": deployment.token}
     start = time.monotonic()
     samples, phase, result = [], "prepare", None
@@ -682,7 +696,8 @@ def measure(deployment, opts, nodes):
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-        if not result or (process.returncode and "verification_error" not in result):
+        if not result or (process.returncode and "verification_error" not in result
+                          and "client_error" not in result):
             errors.seek(0)
             raise RuntimeError(f"driver status {process.returncode}: {errors.read().decode(errors='replace')[-4000:]}")
     done = [s for s in samples if s["phase"] == "done"]
@@ -699,17 +714,29 @@ def measure(deployment, opts, nodes):
         node["cpu_cores_average"] = (done[0]["nodes"][i]["cpu_us"] - load[0]["nodes"][i]["cpu_us"]) / 1e6 / seconds
     if "verification_error" in result:
         result["error"] = result.pop("verification_error")
+    if "client_error" in result:
+        result["error"] = result.pop("client_error")
     return {**result, "resources": end, "samples": samples, "disk_free_floor_bytes": min_free}
 
 
 def options():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("broker", choices=IMAGES)
-    p.add_argument("--streams", type=int, choices=(100, 1000, 10000, 50000), required=True)
+    p.add_argument("--profile", choices=PROFILES, default=EPISODE)
+    p.add_argument("--streams", type=int, choices=(100, 1000, 10000, 50000))
     p.add_argument("--rounds", type=int)
+    timed = p.add_argument_group("timed profiles (agent-paced-v1, agent-burst-v1, agent-deltas-v1)")
+    timed.add_argument("--sessions", type=int, help="concurrently active sessions")
+    timed.add_argument("--warmup", type=int, default=60, help="unmeasured seconds before the window")
+    timed.add_argument("--duration", type=int, default=300, help="measured seconds")
+    timed.add_argument("--gap-cap", type=int, default=900, help="longest gap drawn, seconds")
+    timed.add_argument("--burst-window-ms", type=int, default=10)
+    timed.add_argument("--linger-ms", type=int, default=0)
+    timed.add_argument("--p99-target-ms", type=int, default=50)
+    timed.add_argument("--max-lag-ms", type=int, default=5)
     p.add_argument("--namespace", default="bench")
     p.add_argument("--seed", type=int, default=20261128)
-    p.add_argument("--workers", type=int, default=128)
+    p.add_argument("--workers", type=int, help="appends in flight (default 128, timed profiles 1024)")
     p.add_argument("--followers", type=int, choices=(0, 2), default=0)
     p.add_argument("--driver", type=Path, default=ROOT / "bin/agent-bench")
     p.add_argument("--port", type=int, default=27310)
@@ -723,8 +750,22 @@ def options():
     p.add_argument("--nats-binary", type=Path, default=ROOT / "bin/nats-server")
     p.add_argument("--out", type=Path, required=True)
     opts = p.parse_args()
-    if opts.rounds is None:
-        opts.rounds = max(14, ((100000 + (opts.streams * 14) - 1) // (opts.streams * 14)) * 14)
+    if opts.profile in TIMED:
+        if opts.sessions is None or not 1 <= opts.sessions <= 1_000_000 or opts.streams or opts.rounds:
+            p.error("timed profiles take --sessions (1 to 1,000,000) instead of --streams and --rounds")
+        if opts.followers:
+            p.error("live subscribers are only defined for agent-episode-v1")
+        if opts.warmup < 0 or opts.duration < 1 or opts.gap_cap < 10 or opts.p99_target_ms < 1 or opts.max_lag_ms < 1:
+            p.error("timed windows, gap cap, target and lag limit must be positive")
+        if opts.timeout < opts.warmup + opts.duration + 60:
+            p.error("timeout must cover warm-up, measurement, drain and readback")
+        opts.workers = opts.workers or 1024
+    else:
+        if opts.streams is None or opts.sessions is not None:
+            p.error("agent-episode-v1 takes --streams")
+        opts.workers = opts.workers or 128
+        if opts.rounds is None:
+            opts.rounds = max(14, ((100000 + (opts.streams * 14) - 1) // (opts.streams * 14)) * 14)
     brokers = set(range(opts.first_cpu, opts.first_cpu + 6))
     clients = cpu_set(opts.client_cpus)
     if brokers & clients or not brokers | clients <= os.sched_getaffinity(0):
@@ -735,7 +776,7 @@ def options():
     if opts.broker == "nats":
         if not opts.nats_binary.is_file() or sha256sum(opts.nats_binary) != NATS_BINARY_SHA256:
             p.error("NATS needs the pinned Linux amd64 binary from sh orchestration/fetch-nats.sh")
-    if opts.reserve_gib < 1 or opts.rounds <= 0 or opts.timeout <= 0:
+    if opts.reserve_gib < 1 or (opts.rounds or 0) < 0 or opts.timeout <= 0:
         p.error("reserve, rounds and timeout must be positive")
     if opts.port < 1024 or opts.port > 65493:
         p.error("base port must leave room for broker and replica listeners")
@@ -764,14 +805,22 @@ def sha256sum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def timed_fields(opts):
+    if opts.profile not in TIMED:
+        return {"streams": opts.streams, "rounds": opts.rounds, "followers": opts.followers}
+    return {"sessions": opts.sessions, "warmup_seconds": opts.warmup, "duration_seconds": opts.duration,
+            "gap_cap_seconds": opts.gap_cap, "burst_window_ms": opts.burst_window_ms,
+            "linger_ms": opts.linger_ms, "p99_target_ms": opts.p99_target_ms, "max_lag_ms": opts.max_lag_ms,
+            "followers": 0}
+
+
 def run(opts):
     opts.docker_root = Path(command("docker", "info", "--format", "{{.DockerRootDir}}"))
     if not opts.docker_root.is_absolute():
         raise RuntimeError("Docker must report a local absolute data directory")
-    row = {"schema": 1, "broker": opts.broker, "streams": opts.streams, "seed": opts.seed,
-           "namespace": opts.namespace,
-           "rounds": opts.rounds, "workers": opts.workers, "client_cpus": opts.client_cpus,
-           "followers": opts.followers,
+    row = {"schema": 1, "broker": opts.broker, "profile": opts.profile, "seed": opts.seed,
+           "namespace": opts.namespace, "workers": opts.workers, "client_cpus": opts.client_cpus,
+           **timed_fields(opts),
            "precog_revision": opts.precog_revision if opts.broker == "precog" else None,
            "platform": {k: v for k, v in platform.uname()._asdict().items() if k != "node"},
            "cpu": json.loads(command("lscpu", "-J")),
