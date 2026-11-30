@@ -6,12 +6,14 @@ The refresh pins Precog `8723caa370e5a27eef68a719ea519cbb79191b63`, the upstream
 
 ## Changes from the previous Precog refresh
 
-| Streams | Events/s, previous → latest | ACK p99 (ms), previous → latest | Steady anonymous (MiB), previous → latest | Peak cgroup charge (MiB), previous → latest |
-| ---: | ---: | ---: | ---: | ---: |
-| 100 | 19,730 → 19,011 | 18.79 → 13.68 | 116 → 109 | 493 → 488 |
-| 1,000 | 18,800 → 16,787 | 32.23 → 30.31 | 119 → 115 | 529 → 524 |
-| 10,000 | 14,213 → 14,775 | 54.70 → 34.13 | 169 → 168 | 723 → 715 |
-| 50,000 | 10,422 → 12,003 | 120.13 → 51.95 | 369 → 446 | 2,793 → 2,415 |
+| Streams | Events/s, previous → latest | Latest events/s per stream | ACK p99 (ms), previous → latest | Steady anonymous (MiB), previous → latest | Peak cgroup charge (MiB), previous → latest |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 19,730 → 19,011 | 190.11 | 18.79 → 13.68 | 116 → 109 | 493 → 488 |
+| 1,000 | 18,800 → 16,787 | 16.79 | 32.23 → 30.31 | 119 → 115 | 529 → 524 |
+| 10,000 | 14,213 → 14,775 | 1.48 | 54.70 → 34.13 | 169 → 168 | 723 → 715 |
+| 50,000 | 10,422 → 12,003 | 0.24 | 120.13 → 51.95 | 369 → 446 | 2,793 → 2,415 |
+
+Appends/s per stream is the rate each stream received. A busy real coding-agent session writes 0.2–0.3 events/s, so the 100-stream row, at roughly 600–950 times that rate, is a history-depth and saturation test, not 100 agents. Only the 50,000-stream row offers a realistic per-session rate. [Session capacity at measured timing](../../docs/workload.md#agent-paced-v1)
 
 All 12 runs passed the audit. The minimum sampled free space was 32.89 GiB.
 

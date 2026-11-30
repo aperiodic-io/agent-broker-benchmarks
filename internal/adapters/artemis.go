@@ -58,12 +58,12 @@ func openArtemis(ctx context.Context, nodes []string, live bool) (Target, error)
 			})
 		},
 		Close: func() { _ = conn.Close() },
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
 			targets := nodes
 			if live {
 				targets = nodes[1:] // The primary's two queues were drained by the live subscribers.
 			}
-			return verifyArtemis(ctx, cfg, targets, len(senders), live)
+			return verifyArtemis(ctx, exp, targets, len(senders), live)
 		},
 		Follow: artemisFollowers(conn, len(senders)),
 		Evidence: map[string]any{"api": "AMQP 1.0 Accepted for an unsettled durable send",
@@ -71,16 +71,16 @@ func openArtemis(ctx context.Context, nodes []string, live bool) (Target, error)
 	}, nil
 }
 
-func verifyArtemis(ctx context.Context, cfg bench.Config, nodes []string, queues int, live bool) (int, error) {
+func verifyArtemis(ctx context.Context, exp bench.Expect, nodes []string, queues int, live bool) (int, error) {
 	// Every addressed bucket has received at least one event if a stream hash
 	// maps to it. Check the queue head directly on each node.
 	used := make([]bool, queues)
-	for i := range cfg.Streams {
-		used[queueIndex(workload.Name(cfg.Namespace, uint32(i)), queues)] = true
+	for _, id := range exp.IDs() {
+		used[queueIndex(workload.Name(exp.Namespace, id), queues)] = true
 	}
 	count := 0
 	for _, node := range nodes {
-		n, err := verifyArtemisNode(ctx, cfg, node, used, live)
+		n, err := verifyArtemisNode(ctx, exp, node, used, live)
 		count += n
 		if err != nil {
 			return count, err
@@ -89,7 +89,7 @@ func verifyArtemis(ctx context.Context, cfg bench.Config, nodes []string, queues
 	return count, nil
 }
 
-func verifyArtemisNode(ctx context.Context, cfg bench.Config, node string, used []bool, live bool) (int, error) {
+func verifyArtemisNode(ctx context.Context, exp bench.Expect, node string, used []bool, live bool) (int, error) {
 	conn, err := amqp.Dial(ctx, "amqp://"+node, &amqp.ConnOptions{SASLType: amqp.SASLTypeAnonymous()})
 	if err != nil {
 		return 0, err
@@ -116,7 +116,7 @@ func verifyArtemisNode(ctx context.Context, cfg bench.Config, node string, used 
 		if err != nil {
 			return count, err
 		}
-		if err := verifyQueuePayload(cfg, i, len(used), got.GetData()); err != nil {
+		if err := verifyQueuePayload(exp, i, len(used), got.GetData()); err != nil {
 			return count, err
 		}
 		count++

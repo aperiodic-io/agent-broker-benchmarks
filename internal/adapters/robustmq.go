@@ -68,9 +68,9 @@ func robustLeaderSnapshot(ctx context.Context, cl *kgo.Client, topic string) (ma
 }
 
 type robustReadback struct {
-	cfg        bench.Config
+	exp        bench.Expect
 	generator  workload.Generator
-	next       []uint64
+	next       map[uint32]uint64
 	count      int
 	unique     int
 	duplicates int
@@ -78,9 +78,9 @@ type robustReadback struct {
 	seen       []uint64
 }
 
-func newRobustReadback(cfg bench.Config) *robustReadback {
-	return &robustReadback{cfg: cfg, generator: workload.New(cfg.Seed), next: make([]uint64, cfg.Streams),
-		seen: make([]uint64, (cfg.Streams*expectedEvents(cfg)+63)/64)}
+func newRobustReadback(exp bench.Expect) *robustReadback {
+	return &robustReadback{exp: exp, generator: workload.New(exp.Seed), next: make(map[uint32]uint64, len(exp.IDs())),
+		seen: make([]uint64, (exp.Total()+63)/64)}
 }
 
 func (r *robustReadback) add(record *kgo.Record) error {
@@ -88,14 +88,12 @@ func (r *robustReadback) add(record *kgo.Record) error {
 	if err != nil {
 		return err
 	}
-	perStream := expectedEvents(r.cfg)
-	if id >= uint32(r.cfg.Streams) || seq >= uint64(perStream) ||
-		string(record.Key) != workload.Name(r.cfg.Namespace, id) ||
+	if seq >= uint64(r.exp.Events(id)) || string(record.Key) != workload.Name(r.exp.Namespace, id) ||
 		!bytes.Equal(record.Value, r.generator.Event(id, seq).Payload) {
 		return fmt.Errorf("unexpected payload at partition %d offset %d", record.Partition, record.Offset)
 	}
 	r.count++
-	index := int(id)*perStream + int(seq)
+	index := r.exp.Index(id, int(seq))
 	bit := uint64(1) << (index % 64)
 	if r.seen[index/64]&bit != 0 {
 		r.duplicates++
@@ -111,7 +109,7 @@ func (r *robustReadback) add(record *kgo.Record) error {
 }
 
 func (r *robustReadback) complete() error {
-	expected := r.cfg.Streams * expectedEvents(r.cfg)
+	expected := r.exp.Total()
 	if expected == r.unique && r.duplicates == 0 && r.outOfOrder == 0 {
 		return nil
 	}
@@ -119,7 +117,7 @@ func (r *robustReadback) complete() error {
 		r.count, r.unique, r.duplicates, expected-r.unique, r.outOfOrder)
 }
 
-func verifyRobustLog(ctx context.Context, admin *kadm.Client, nodes []string, topic string, cfg bench.Config,
+func verifyRobustLog(ctx context.Context, admin *kadm.Client, nodes []string, topic string, exp bench.Expect,
 	evidence map[string]any) (int, error) {
 	listed, err := admin.ListEndOffsets(ctx, topic)
 	if err != nil {
@@ -146,7 +144,7 @@ func verifyRobustLog(ctx context.Context, admin *kadm.Client, nodes []string, to
 		return 0, err
 	}
 	defer reader.Close()
-	readback := newRobustReadback(cfg)
+	readback := newRobustReadback(exp)
 	for len(endings) > 0 {
 		fetches := reader.PollRecords(ctx, 1024)
 		if err := fetches.Err(); err != nil {

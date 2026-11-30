@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from run import GIB, disk_guard, verify_budget
+from run import GIB, disk_guard, driver_args, verify_budget
 
 
 class Budget(unittest.TestCase):
@@ -26,3 +26,16 @@ class Budget(unittest.TestCase):
                            ("memory.max", str(4 * GIB)), ("memory.swap.max", "max")]:
             with self.assertRaisesRegex(RuntimeError, key):
                 verify_budget({**values, key: value}, 2)
+
+
+class Driver(unittest.TestCase):
+    def test_timed_profiles_pass_their_schedule_instead_of_rounds(self):
+        opts = SimpleNamespace(driver=Path("bin/agent-bench"), broker="precog", namespace="bench", workers=1024,
+                               seed=7, timeout=600, profile="agent-paced-v1", sessions=50000, warmup=60,
+                               duration=300, gap_cap=900, burst_window_ms=10, linger_ms=0, p99_target_ms=50,
+                               max_lag_ms=5)
+        args = driver_args(opts, ["a:1", "b:1", "c:1"])
+        self.assertIn("-sessions", args)
+        self.assertEqual(args[args.index("-duration") + 1], "300s")
+        self.assertEqual(args[args.index("-p99-target") + 1], "50ms")
+        self.assertNotIn("-rounds", args)

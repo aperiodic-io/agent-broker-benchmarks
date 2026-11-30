@@ -85,8 +85,8 @@ func openPulsar(ctx context.Context, nodes []string, namespace string) (Target, 
 			producer.Close()
 			cl.Close()
 		},
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
-			return verifyPulsar(ctx, cl, topicAddress, metadata.Partitions, cfg)
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
+			return verifyPulsar(ctx, cl, topicAddress, metadata.Partitions, exp)
 		},
 		Follow: pulsarFollowers(cl, topicAddress, metadata.Partitions),
 		Evidence: map[string]any{"api": "Pulsar persistent producer receipt", "partitions": metadata.Partitions,
@@ -96,7 +96,7 @@ func openPulsar(ctx context.Context, nodes []string, namespace string) (Target, 
 	}, nil
 }
 
-func verifyPulsar(ctx context.Context, client pulsar.Client, topic string, partitions int, cfg bench.Config) (int, error) {
+func verifyPulsar(ctx context.Context, client pulsar.Client, topic string, partitions int, exp bench.Expect) (int, error) {
 	count := 0
 	for i := 0; i < partitions; i++ {
 		reader, err := client.CreateReader(pulsar.ReaderOptions{
@@ -119,7 +119,7 @@ func verifyPulsar(ctx context.Context, client pulsar.Client, topic string, parti
 			if got.ID().LedgerID() != last.LedgerID() || got.ID().EntryID() != last.EntryID() {
 				return fmt.Errorf("Pulsar partition %d tail readback differs from the last message ID", i)
 			}
-			if err := verifyReadback(cfg, got.Key(), got.Payload()); err != nil {
+			if err := verifyReadback(exp, got.Key(), got.Payload()); err != nil {
 				return err
 			}
 			count++

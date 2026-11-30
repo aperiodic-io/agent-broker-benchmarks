@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import resource
 import selectors
 import shutil
 import signal
@@ -25,6 +26,13 @@ ROOT = Path(__file__).resolve().parents[1]
 GIB = 1 << 30
 MIB = 1 << 20
 BUDGET = 8 * GIB
+# --smoke: an unpinned, cgroup v1 deployment for checking that every broker runs.
+# Brokers keep their arguments and durability settings; the budget does not
+# match the published matrix, so the audit refuses smoke rows.
+SMOKE_BUDGET = 4608 * MIB
+EPISODE = "agent-episode-v1"
+TIMED = ("agent-paced-v1", "agent-burst-v1", "agent-deltas-v1")
+PROFILES = (EPISODE, *TIMED)
 NATS_REVISION = "v2.15.4-RC.1"
 NATS_BINARY_SHA256 = "e30e37238fb6e8b3ed1a43bfe20c6230e6dafc7220afac32722a1095bb785e84"
 DEBIAN = "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
@@ -85,6 +93,22 @@ def fields(path):
     return {k: int(v) for k, v in (line.split() for line in path.read_text().splitlines())}
 
 
+def smoke_cgroup(relative):
+    root = Path("/sys/fs/cgroup")
+    return {kind: root / kind / relative.lstrip("/") for kind in ("cpu", "cpuacct", "cpuset", "memory")}
+
+
+def smoke_sample(group):
+    memory = fields(group["memory"] / "memory.stat")
+    return {"cpu_us": int((group["cpuacct"] / "cpuacct.usage").read_text()) // 1000,
+            "cpu_throttled_us": fields(group["cpu"] / "cpu.stat").get("throttled_time", 0) // 1000,
+            "anon_mib": memory["rss"] / MIB,
+            "file_mib": memory["cache"] / MIB,
+            "charged_mib": int((group["memory"] / "memory.usage_in_bytes").read_text()) / MIB,
+            "peak_mib": int((group["memory"] / "memory.max_usage_in_bytes").read_text()) / MIB,
+            "oom_kills": fields(group["memory"] / "memory.oom_control").get("oom_kill", 0)}
+
+
 def host_pressure():
     return {name: Path(f"/proc/pressure/{name}").read_text().strip()
             for name in ("cpu", "io", "memory") if Path(f"/proc/pressure/{name}").exists()}
@@ -110,8 +134,11 @@ class Deployment:
         cpu = self.opts.first_cpu + i * 2
         config = ["--cpus", "2", "--cpuset-cpus", f"{cpu}-{cpu + 1}",
                   "--memory", str(BUDGET), "--memory-swap", str(BUDGET)]
+        if self.opts.smoke:
+            config = ["--cpus", "2", "--memory", str(SMOKE_BUDGET), "--memory-swap", str(SMOKE_BUDGET)]
+        files = min(65536, resource.getrlimit(resource.RLIMIT_NOFILE)[1]) if self.opts.smoke else 65536
         options = ["--label", f"org.aperiodic.agent-bench={self.run_id}", "--network", self.network or "host",
-                   "--ulimit", "nofile=65536:65536", "--mount", f"type=bind,src={self.work},dst=/bench",
+                   "--ulimit", f"nofile={files}:{files}", "--mount", f"type=bind,src={self.work},dst=/bench",
                    "--log-opt", "max-size=8m", "--log-opt", "max-file=2", *config]
         if ip:
             options += ["--ip", ip, "--hostname", f"node{i}"]
@@ -135,10 +162,22 @@ class Deployment:
             raise RuntimeError(f"{name} exited during startup")
         data = Path(f"/proc/{pid}/cgroup").read_text()
         relative = next(line[3:] for line in data.splitlines() if line.startswith("0::"))
-        group = Path("/sys/fs/cgroup") / relative.lstrip("/")
-        limits = {f: (group / f).read_text().strip() for f in
-                  ("cpu.max", "memory.max", "memory.swap.max", "cpuset.cpus.effective")}
-        verify_budget(limits, cpu)
+        if self.opts.smoke:
+            group = smoke_cgroup(relative)
+            limits = {"cpu.max": f"{group['cpu'].joinpath('cpu.cfs_quota_us').read_text().strip()} "
+                                 f"{group['cpu'].joinpath('cpu.cfs_period_us').read_text().strip()}",
+                      "memory.max": group["memory"].joinpath("memory.limit_in_bytes").read_text().strip(),
+                      "memory.swap.max": str(int(group["memory"].joinpath("memory.memsw.limit_in_bytes")
+                                                 .read_text()) - int(group["memory"].joinpath(
+                                                     "memory.limit_in_bytes").read_text())),
+                      "cpuset.cpus.effective": group["cpuset"].joinpath("cpuset.effective_cpus").read_text().strip()}
+            if limits["memory.max"] != str(SMOKE_BUDGET) or limits["memory.swap.max"] != "0":
+                raise RuntimeError(f"smoke memory limits not applied: {limits}")
+        else:
+            group = Path("/sys/fs/cgroup") / relative.lstrip("/")
+            limits = {f: (group / f).read_text().strip() for f in
+                      ("cpu.max", "memory.max", "memory.swap.max", "cpuset.cpus.effective")}
+            verify_budget(limits, cpu)
         self.cgroups.append(group)
         redacted = {k: "<generated>" if k.endswith(("PASSWORD", "PASS", "SECRET")) else v
                     for k, v in (env or {}).items()}
@@ -589,6 +628,8 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
                 time.sleep(.5)
 
     def snapshot(self):
+        if self.opts.smoke:
+            return [smoke_sample(c) for c in self.cgroups]
         samples = []
         for c in self.cgroups:
             cpu = fields(c / "cpu.stat")
@@ -628,13 +669,24 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
             row["broker_logs"] = logs
 
 
-def measure(deployment, opts, nodes):
+def driver_args(opts, nodes):
     args = [str(opts.driver), "-broker", opts.broker, "-endpoints", ",".join(nodes),
-            "-namespace", opts.namespace, "-streams", str(opts.streams),
-            "-rounds", str(opts.rounds), "-workers", str(opts.workers), "-seed", str(opts.seed),
+            "-namespace", opts.namespace, "-workers", str(opts.workers), "-seed", str(opts.seed),
             "-timeout", f"{opts.timeout}s"]
+    if opts.profile in TIMED:
+        return args + ["-profile", opts.profile, "-sessions", str(opts.sessions),
+                       "-warmup", f"{opts.warmup}s", "-duration", f"{opts.duration}s",
+                       "-gap-cap", f"{opts.gap_cap}s", "-burst-window", f"{opts.burst_window_ms}ms",
+                       "-linger", f"{opts.linger_ms}ms", "-p99-target", f"{opts.p99_target_ms}ms",
+                       "-max-lag", f"{opts.max_lag_ms}ms"]
+    args += ["-streams", str(opts.streams), "-rounds", str(opts.rounds)]
     if opts.followers:
         args.extend(("-followers", str(opts.followers)))
+    return args
+
+
+def measure(deployment, opts, nodes):
+    args = driver_args(opts, nodes)
     env = {**os.environ, "AGENT_BENCH_TOKEN": deployment.token}
     start = time.monotonic()
     samples, phase, result = [], "prepare", None
@@ -682,7 +734,8 @@ def measure(deployment, opts, nodes):
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
-        if not result or (process.returncode and "verification_error" not in result):
+        if not result or (process.returncode and "verification_error" not in result
+                          and "client_error" not in result):
             errors.seek(0)
             raise RuntimeError(f"driver status {process.returncode}: {errors.read().decode(errors='replace')[-4000:]}")
     done = [s for s in samples if s["phase"] == "done"]
@@ -699,22 +752,36 @@ def measure(deployment, opts, nodes):
         node["cpu_cores_average"] = (done[0]["nodes"][i]["cpu_us"] - load[0]["nodes"][i]["cpu_us"]) / 1e6 / seconds
     if "verification_error" in result:
         result["error"] = result.pop("verification_error")
+    if "client_error" in result:
+        result["error"] = result.pop("client_error")
     return {**result, "resources": end, "samples": samples, "disk_free_floor_bytes": min_free}
 
 
 def options():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("broker", choices=IMAGES)
-    p.add_argument("--streams", type=int, choices=(100, 1000, 10000, 50000), required=True)
+    p.add_argument("--profile", choices=PROFILES, default=EPISODE)
+    p.add_argument("--streams", type=int, choices=(100, 1000, 10000, 50000))
     p.add_argument("--rounds", type=int)
+    timed = p.add_argument_group("timed profiles (agent-paced-v1, agent-burst-v1, agent-deltas-v1)")
+    timed.add_argument("--sessions", type=int, help="concurrently active sessions")
+    timed.add_argument("--warmup", type=int, default=60, help="unmeasured seconds before the window")
+    timed.add_argument("--duration", type=int, default=300, help="measured seconds")
+    timed.add_argument("--gap-cap", type=int, default=900, help="longest gap drawn, seconds")
+    timed.add_argument("--burst-window-ms", type=int, default=10)
+    timed.add_argument("--linger-ms", type=int, default=0)
+    timed.add_argument("--p99-target-ms", type=int, default=50)
+    timed.add_argument("--max-lag-ms", type=int, default=5)
     p.add_argument("--namespace", default="bench")
     p.add_argument("--seed", type=int, default=20261128)
-    p.add_argument("--workers", type=int, default=128)
+    p.add_argument("--workers", type=int, help="appends in flight (default 128, timed profiles 1024)")
     p.add_argument("--followers", type=int, choices=(0, 2), default=0)
     p.add_argument("--driver", type=Path, default=ROOT / "bin/agent-bench")
     p.add_argument("--port", type=int, default=27310)
     p.add_argument("--first-cpu", type=int, default=2)
-    p.add_argument("--client-cpus", default="8-11")
+    p.add_argument("--client-cpus")
+    p.add_argument("--smoke", action="store_true",
+                   help="unpinned cgroup v1 check that a broker runs; never publishable")
     p.add_argument("--data-root", type=Path, default=Path("/var/tmp"))
     p.add_argument("--reserve-gib", type=int, default=8)
     p.add_argument("--timeout", type=int, default=3600)
@@ -723,19 +790,37 @@ def options():
     p.add_argument("--nats-binary", type=Path, default=ROOT / "bin/nats-server")
     p.add_argument("--out", type=Path, required=True)
     opts = p.parse_args()
-    if opts.rounds is None:
-        opts.rounds = max(14, ((100000 + (opts.streams * 14) - 1) // (opts.streams * 14)) * 14)
-    brokers = set(range(opts.first_cpu, opts.first_cpu + 6))
-    clients = cpu_set(opts.client_cpus)
-    if brokers & clients or not brokers | clients <= os.sched_getaffinity(0):
-        p.error("broker and client CPUs must be available and disjoint")
+    if opts.profile in TIMED:
+        if opts.sessions is None or not 1 <= opts.sessions <= 1_000_000 or opts.streams or opts.rounds:
+            p.error("timed profiles take --sessions (1 to 1,000,000) instead of --streams and --rounds")
+        if opts.followers:
+            p.error("live subscribers are only defined for agent-episode-v1")
+        if opts.warmup < 0 or opts.duration < 1 or opts.gap_cap < 10 or opts.p99_target_ms < 1 or opts.max_lag_ms < 1:
+            p.error("timed windows, gap cap, target and lag limit must be positive")
+        if opts.timeout < opts.warmup + opts.duration + 60:
+            p.error("timeout must cover warm-up, measurement, drain and readback")
+        opts.workers = opts.workers or 1024
+    else:
+        if opts.streams is None or opts.sessions is not None:
+            p.error("agent-episode-v1 takes --streams")
+        opts.workers = opts.workers or 128
+        if opts.rounds is None:
+            opts.rounds = max(14, ((100000 + (opts.streams * 14) - 1) // (opts.streams * 14)) * 14)
+    if opts.smoke:
+        opts.client_cpus = opts.client_cpus or ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    else:
+        opts.client_cpus = opts.client_cpus or "8-11"
+        brokers = set(range(opts.first_cpu, opts.first_cpu + 6))
+        clients = cpu_set(opts.client_cpus)
+        if brokers & clients or not brokers | clients <= os.sched_getaffinity(0):
+            p.error("broker and client CPUs must be available and disjoint")
     if opts.broker == "precog" and (not opts.precog_binary or
                                   not re.fullmatch("[0-9a-f]{40}", opts.precog_revision or "")):
         p.error("Precog needs a binary and its full source revision")
     if opts.broker == "nats":
         if not opts.nats_binary.is_file() or sha256sum(opts.nats_binary) != NATS_BINARY_SHA256:
             p.error("NATS needs the pinned Linux amd64 binary from sh orchestration/fetch-nats.sh")
-    if opts.reserve_gib < 1 or opts.rounds <= 0 or opts.timeout <= 0:
+    if opts.reserve_gib < 1 or (opts.rounds or 0) < 0 or opts.timeout <= 0:
         p.error("reserve, rounds and timeout must be positive")
     if opts.port < 1024 or opts.port > 65493:
         p.error("base port must leave room for broker and replica listeners")
@@ -764,14 +849,26 @@ def sha256sum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def timed_fields(opts):
+    if opts.profile not in TIMED:
+        return {"streams": opts.streams, "rounds": opts.rounds, "followers": opts.followers}
+    return {"sessions": opts.sessions, "warmup_seconds": opts.warmup, "duration_seconds": opts.duration,
+            "gap_cap_seconds": opts.gap_cap, "burst_window_ms": opts.burst_window_ms,
+            "linger_ms": opts.linger_ms, "p99_target_ms": opts.p99_target_ms, "max_lag_ms": opts.max_lag_ms,
+            "followers": 0}
+
+
 def run(opts):
     opts.docker_root = Path(command("docker", "info", "--format", "{{.DockerRootDir}}"))
     if not opts.docker_root.is_absolute():
         raise RuntimeError("Docker must report a local absolute data directory")
-    row = {"schema": 1, "broker": opts.broker, "streams": opts.streams, "seed": opts.seed,
-           "namespace": opts.namespace,
-           "rounds": opts.rounds, "workers": opts.workers, "client_cpus": opts.client_cpus,
-           "followers": opts.followers,
+    row = {"schema": 1, "broker": opts.broker, "profile": opts.profile, "seed": opts.seed,
+           "namespace": opts.namespace, "workers": opts.workers, "client_cpus": opts.client_cpus,
+           **timed_fields(opts),
+           **({"smoke": {"cpus_per_node": 2, "cpu_pinning": False, "memory_per_node_bytes": SMOKE_BUDGET,
+                         "cgroup": "v1", "shared_client_cpus": opts.client_cpus,
+                         "nofile": min(65536, resource.getrlimit(resource.RLIMIT_NOFILE)[1]),
+                         "host_cpus": os.cpu_count()}} if opts.smoke else {}),
            "precog_revision": opts.precog_revision if opts.broker == "precog" else None,
            "platform": {k: v for k, v in platform.uname()._asdict().items() if k != "node"},
            "cpu": json.loads(command("lscpu", "-J")),

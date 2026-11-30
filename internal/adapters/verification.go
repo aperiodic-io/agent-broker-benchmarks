@@ -16,26 +16,15 @@ import (
 	precog "github.com/aperiodic-io/precog-client/go"
 )
 
-func expectedEvents(cfg bench.Config) int {
-	return cfg.Rounds + bench.PrimingEvents
-}
+func sampledStreams(exp bench.Expect) []uint32 { return exp.Sample(16) }
 
-func sampledStreams(cfg bench.Config) []uint32 {
-	ids := make([]uint32, min(16, cfg.Streams))
-	for i := range ids {
-		ids[i] = uint32(i * (cfg.Streams - 1) / max(1, len(ids)-1))
-	}
-	return ids
-}
-
-func verifyReadback(cfg bench.Config, key string, payload []byte) error {
+func verifyReadback(exp bench.Expect, key string, payload []byte) error {
 	id, seq, err := payloadIdentity(payload)
 	if err != nil {
 		return fmt.Errorf("invalid event at %s: %w", key, err)
 	}
-	if id >= uint32(cfg.Streams) || seq >= uint64(expectedEvents(cfg)) ||
-		key != workload.Name(cfg.Namespace, id) ||
-		!bytes.Equal(payload, workload.New(cfg.Seed).Event(id, seq).Payload) {
+	if seq >= uint64(exp.Events(id)) || key != workload.Name(exp.Namespace, id) ||
+		!bytes.Equal(payload, workload.New(exp.Seed).Event(id, seq).Payload) {
 		return fmt.Errorf("readback mismatch for %s at sequence %d", key, seq)
 	}
 	return nil
@@ -50,19 +39,19 @@ func payloadIdentity(payload []byte) (uint32, uint64, error) {
 	return id.Stream, id.Seq, err
 }
 
-func verifyNATS(ctx context.Context, stream jetstream.Stream, cfg bench.Config) (int, error) {
+func verifyNATS(ctx context.Context, stream jetstream.Stream, exp bench.Expect) (int, error) {
 	info, err := stream.Info(ctx)
 	if err != nil {
 		return 0, err
 	}
-	want := cfg.Streams * expectedEvents(cfg)
+	want := exp.Total()
 	if info.State.Msgs != uint64(want) {
 		return 0, fmt.Errorf("JetStream stored %d messages, expected %d", info.State.Msgs, want)
 	}
-	g := workload.New(cfg.Seed)
+	g := workload.New(exp.Seed)
 	count := 0
-	for _, id := range sampledStreams(cfg) {
-		key := workload.Name(cfg.Namespace, id)
+	for _, id := range sampledStreams(exp) {
+		key := workload.Name(exp.Namespace, id)
 		first, err := stream.GetMsg(ctx, 1, jetstream.WithGetMsgSubject(key))
 		if err != nil {
 			return count, err
@@ -72,7 +61,7 @@ func verifyNATS(ctx context.Context, stream jetstream.Stream, cfg bench.Config) 
 			return count, err
 		}
 		if first.Subject != key || last.Subject != key || !bytes.Equal(first.Data, g.Event(id, 0).Payload) ||
-			!bytes.Equal(last.Data, g.Event(id, uint64(expectedEvents(cfg)-1)).Payload) {
+			!bytes.Equal(last.Data, g.Event(id, uint64(exp.Events(id)-1)).Payload) {
 			return count, fmt.Errorf("JetStream first or last payload mismatch for %s", key)
 		}
 		count += 2
@@ -80,14 +69,14 @@ func verifyNATS(ctx context.Context, stream jetstream.Stream, cfg bench.Config) 
 	return count, nil
 }
 
-func verifyRedis(ctx context.Context, client *redis.Client, cfg bench.Config) (int, error) {
+func verifyRedis(ctx context.Context, client *redis.Client, exp bench.Expect) (int, error) {
 	count := 0
-	g := workload.New(cfg.Seed)
-	for _, id := range sampledStreams(cfg) {
-		key := workload.Name(cfg.Namespace, id)
+	g := workload.New(exp.Seed)
+	for _, id := range sampledStreams(exp) {
+		key := workload.Name(exp.Namespace, id)
 		num, err := client.XLen(ctx, key).Result()
-		if err != nil || num != int64(expectedEvents(cfg)) {
-			return count, fmt.Errorf("AOF readback length %s: got %d, expected %d: %w", key, num, expectedEvents(cfg), err)
+		if err != nil || num != int64(exp.Events(id)) {
+			return count, fmt.Errorf("AOF readback length %s: got %d, expected %d: %w", key, num, exp.Events(id), err)
 		}
 		first, err := client.XRangeN(ctx, key, "-", "+", 1).Result()
 		if err != nil {
@@ -98,7 +87,7 @@ func verifyRedis(ctx context.Context, client *redis.Client, cfg bench.Config) (i
 			return count, err
 		}
 		if len(first) != 1 || len(last) != 1 || first[0].Values["event"] != string(g.Event(id, 0).Payload) ||
-			last[0].Values["event"] != string(g.Event(id, uint64(expectedEvents(cfg)-1)).Payload) {
+			last[0].Values["event"] != string(g.Event(id, uint64(exp.Events(id)-1)).Payload) {
 			return count, fmt.Errorf("AOF first or last payload mismatch for %s", key)
 		}
 		count += 2
@@ -106,11 +95,11 @@ func verifyRedis(ctx context.Context, client *redis.Client, cfg bench.Config) (i
 	return count, nil
 }
 
-func verifyPrecog(ctx context.Context, client *precog.Client, cfg bench.Config) (int, error) {
-	g := workload.New(cfg.Seed)
+func verifyPrecog(ctx context.Context, client *precog.Client, exp bench.Expect) (int, error) {
+	g := workload.New(exp.Seed)
 	count := 0
-	for _, id := range sampledStreams(cfg) {
-		key := workload.Name(cfg.Namespace, id)
+	for _, id := range sampledStreams(exp) {
+		key := workload.Name(exp.Namespace, id)
 		reader, err := client.Consumer(ctx, key, "", precog.Beginning())
 		if err != nil {
 			return count, err
@@ -125,7 +114,7 @@ func verifyPrecog(ctx context.Context, client *precog.Client, cfg bench.Config) 
 				break
 			}
 			for _, event := range events {
-				if seq >= expectedEvents(cfg) || event.Stream != key || event.Seq != uint64(seq) ||
+				if seq >= exp.Events(id) || event.Stream != key || event.Seq != uint64(seq) ||
 					!bytes.Equal(event.Payload, g.Event(id, uint64(seq)).Payload) {
 					return count, fmt.Errorf("Precog payload mismatch for %s at sequence %d", key, seq)
 				}
@@ -133,14 +122,14 @@ func verifyPrecog(ctx context.Context, client *precog.Client, cfg bench.Config) 
 				count++
 			}
 		}
-		if seq != expectedEvents(cfg) {
-			return count, fmt.Errorf("Precog %s has %d visible events, expected %d", key, seq, expectedEvents(cfg))
+		if seq != exp.Events(id) {
+			return count, fmt.Errorf("Precog %s has %d visible events, expected %d", key, seq, exp.Events(id))
 		}
 	}
 	return count, nil
 }
 
-func verifyKafka(ctx context.Context, admin *kadm.Client, nodes []string, topic string, cfg bench.Config) (int, error) {
+func verifyKafka(ctx context.Context, admin *kadm.Client, nodes []string, topic string, exp bench.Expect) (int, error) {
 	listed, err := admin.ListEndOffsets(ctx, topic)
 	if err != nil {
 		return 0, err
@@ -158,9 +147,9 @@ func verifyKafka(ctx context.Context, admin *kadm.Client, nodes []string, topic 
 			offsets[partition] = kgo.NewOffset().At(end.Offset - 1)
 		}
 	}
-	if total != int64(cfg.Streams*expectedEvents(cfg)) || len(listed[topic]) != 12 {
+	if total != int64(exp.Total()) || len(listed[topic]) != 12 {
 		return 0, fmt.Errorf("Kafka wire log has %d events across %d partitions, expected %d across 12",
-			total, len(listed[topic]), cfg.Streams*expectedEvents(cfg))
+			total, len(listed[topic]), exp.Total())
 	}
 	client, err := kgo.NewClient(kgo.SeedBrokers(nodes...), kgo.ConsumePartitions(map[string]map[int32]kgo.Offset{
 		topic: offsets,
@@ -181,7 +170,7 @@ func verifyKafka(ctx context.Context, admin *kadm.Client, nodes []string, topic 
 				return count, fmt.Errorf("unexpected Kafka wire readback location %s[%d]@%d", record.Topic,
 					record.Partition, record.Offset)
 			}
-			if err := verifyReadback(cfg, string(record.Key), record.Value); err != nil {
+			if err := verifyReadback(exp, string(record.Key), record.Value); err != nil {
 				return count, err
 			}
 			delete(want, record.Partition)

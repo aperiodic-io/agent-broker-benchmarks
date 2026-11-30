@@ -32,7 +32,7 @@ func TestRobustMQRequiresObservableLeadershipEpochs(t *testing.T) {
 func TestRobustMQReadbackDistinguishesHolesFromDuplicateEvents(t *testing.T) {
 	cfg := bench.Config{Namespace: "bench", Seed: 1, Streams: 1, Rounds: 1}
 	g := workload.New(cfg.Seed)
-	readback := newRobustReadback(cfg)
+	readback := newRobustReadback(cfg.Expect())
 	for sequence := uint64(0); sequence < 3; sequence++ {
 		record := &kgo.Record{Key: []byte(workload.Name(cfg.Namespace, 0)),
 			Value: g.Event(0, sequence).Payload, Offset: int64(sequence) * 2}
@@ -49,5 +49,26 @@ func TestRobustMQReadbackDistinguishesHolesFromDuplicateEvents(t *testing.T) {
 	}
 	if readback.count != 4 || readback.duplicates != 1 || readback.complete() == nil {
 		t.Fatalf("expected one duplicate among four records: %+v", readback)
+	}
+}
+
+func TestRobustMQReadbackCoversSparseVariableLengthStreams(t *testing.T) {
+	exp := bench.NewExpect("bench", 9, map[uint32]int{4: 2, 1004: 3})
+	g := workload.New(exp.Seed)
+	readback := newRobustReadback(exp)
+	for _, id := range exp.IDs() {
+		for seq := 0; seq < exp.Events(id); seq++ {
+			record := &kgo.Record{Key: []byte(workload.Name("bench", id)), Value: g.Event(id, uint64(seq)).Payload}
+			if err := readback.add(record); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := readback.complete(); err != nil {
+		t.Fatal(err)
+	}
+	extra := &kgo.Record{Key: []byte(workload.Name("bench", 4)), Value: g.Event(4, 2).Payload}
+	if readback.add(extra) == nil {
+		t.Fatal("record beyond the acknowledged count was accepted")
 	}
 }

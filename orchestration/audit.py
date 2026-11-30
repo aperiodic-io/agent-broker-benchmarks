@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 
-from run import BUDGET, cpu_set, verify_budget
+from run import BUDGET, EPISODE, TIMED, cpu_set, verify_budget
 
 
 def durability_evidence(row, broker):
@@ -73,19 +73,13 @@ def follower_evidence(row):
     return [] if math.isfinite(drain) and drain >= 0 else ["invalid subscriber drain duration"]
 
 
-def audit_row(row, broker, streams, seed):
-    if "error" in row:
-        return [row["error"]]
-    if "cleanup_errors" in row:
-        return list(row["cleanup_errors"])
+def episode_problems(row, broker, streams):
     problems = []
-    if (row.get("broker"), row.get("streams"), row.get("seed")) != (broker, streams, seed):
-        problems.append("case identity differs from the plan")
     rounds = row.get("rounds", 0)
     result = row.get("result", {})
     if result.get("events") != streams * rounds or result.get("primed") != 2 * streams or not rounds:
         problems.append("event counts do not cover every stream and round")
-    if result.get("workload") != "agent-episode-v1":
+    if result.get("workload") != EPISODE:
         problems.append("unexpected workload")
     readbacks = {"precog": 16 * (rounds + 2), "nats": 32, "redis": 32, "valkey": 32, "artemis": 36}
     if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":
@@ -94,6 +88,60 @@ def audit_row(row, broker, streams, seed):
         readbacks.update(rabbitmq=None, artemis=24)
     if row.get("verified_payloads") != readbacks.get(broker, 12):
         problems.append("readback count does not cover every sample")
+    return problems
+
+
+def timed_problems(row, broker, profile):
+    """A timed cell is bounded by wall time, not by a record count."""
+    problems = []
+    result = row.get("result", {})
+    if result.get("workload") != profile or row.get("profile") != profile:
+        problems.append("unexpected workload")
+    if result.get("record_schema") != EPISODE or result.get("sessions") != row.get("sessions"):
+        problems.append("record schema or session count differs from the case")
+    if result.get("duration_seconds") != row.get("duration_seconds") or result.get("seconds") != row.get(
+            "duration_seconds") or result.get("warmup_seconds") != row.get("warmup_seconds"):
+        problems.append("measurement window differs from the case")
+    events, total = result.get("events", 0), result.get("total_events", 0)
+    if not 0 < events <= total or result.get("stored_streams", 0) < 1 or result.get("appends", 0) < 1:
+        problems.append("no acknowledged records in the window")
+    if result.get("client_limited") or result.get("scheduling_lag_ms", {}).get("p99", math.inf) > row.get(
+            "max_lag_ms", 0):
+        problems.append("driver scheduling lag exceeded its limit")
+    for key in ("scheduled_to_ack_ms", "append_to_ack_ms", "scheduling_lag_ms"):
+        p = result.get(key, {})
+        values = [p.get(k, -1) for k in ("p50", "p99", "p999", "max")]
+        if values != sorted(values) or any(not math.isfinite(v) or v < 0 for v in values):
+            problems.append(f"invalid {key} quantiles")
+    if result.get("scheduled_to_ack_ms", {}).get("p99", 0) < result.get("append_to_ack_ms", {}).get("p50", 0):
+        problems.append("scheduled-to-ack latency below the append latency")
+    if result.get("meets_target") != (result.get("scheduled_to_ack_ms", {}).get("p99", math.inf)
+                                      <= result.get("p99_target_ms", -1)):
+        problems.append("target verdict disagrees with the p99")
+    readbacks = {"precog": row.get("readback_sample_events"), "nats": 2 * row.get("readback_streams", 0),
+                 "redis": 2 * row.get("readback_streams", 0), "valkey": 2 * row.get("readback_streams", 0),
+                 "artemis": 36}
+    if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":
+        readbacks[broker] = total
+    if row.get("readback_streams") != min(16, result.get("stored_streams", 0)) or \
+            row.get("verified_payloads") != readbacks.get(broker, 12):
+        problems.append("readback count does not cover every sample")
+    return problems
+
+
+def audit_row(row, broker, streams, seed, profile=EPISODE):
+    if "error" in row:
+        return [row["error"]]
+    if "cleanup_errors" in row:
+        return list(row["cleanup_errors"])
+    if "smoke" in row:
+        return ["smoke run: unpinned, shared client CPUs and a reduced memory budget; never publishable"]
+    problems = []
+    timed = profile in TIMED
+    if (row.get("broker"), row.get("sessions" if timed else "streams"), row.get("seed")) != (broker, streams, seed):
+        problems.append("case identity differs from the plan")
+    result = row.get("result", {})
+    problems += timed_problems(row, broker, profile) if timed else episode_problems(row, broker, streams)
     nodes = row.get("containers", [])
     if len(nodes) != 3:
         problems.append("expected three broker cgroups")
@@ -129,6 +177,7 @@ def audit(directory):
     pending = []
     args = plan.get("runner_args", [])
     followers = int(args[args.index("--followers") + 1]) if "--followers" in args else 0
+    profile = plan.get("profile", EPISODE)
     for repeat, broker, streams in plan["cases"]:
         case = f"{broker}-{streams}-r{repeat}"
         path = directory / f"{case}.json"
@@ -137,12 +186,17 @@ def audit(directory):
             continue
         try:
             row = json.loads(path.read_text())
-            problems = audit_row(row, broker, streams, plan["seed"])
+            problems = audit_row(row, broker, streams, plan["seed"], profile)
             if not problems:
                 if row.get("followers", 0) != followers:
                     problems.append("subscriber count differs from the plan")
                 result = row["result"]
-                chosen = (row["rounds"], row["workers"], result["payload_bytes"], result["event_kinds"])
+                if profile in TIMED:
+                    # The schedule is deterministic: repeats send the same records.
+                    chosen = (row["workers"], row["warmup_seconds"], row["duration_seconds"], row["gap_cap_seconds"],
+                              result["total_events"], result["events"], result["payload_bytes"])
+                else:
+                    chosen = (row["rounds"], row["workers"], result["payload_bytes"], result["event_kinds"])
                 if chosen != signatures.setdefault(streams, chosen):
                     problems.append("payload or workload arguments differ from other runs at this cardinality")
                 versions.add((row["driver_sha256"], row["runner_sha256"]))

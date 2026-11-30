@@ -104,7 +104,7 @@ func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, 
 			})
 		},
 		Close: closeAll,
-		Verify: func(ctx context.Context, cfg bench.Config) (int, error) {
+		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
 			channel, err := connections[0].Channel()
 			if err != nil {
 				return 0, err
@@ -130,14 +130,13 @@ func openRabbitMQ(ctx context.Context, nodes []string, namespace, token string, 
 				if !ok {
 					return count, fmt.Errorf("RabbitMQ queue %s had no readable messages", queue)
 				}
-				if err := verifyQueuePayload(cfg, i, len(queues), delivery.Body); err != nil {
+				if err := verifyQueuePayload(exp, i, len(queues), delivery.Body); err != nil {
 					return count, err
 				}
 				count++
 			}
-			if total != cfg.Streams*expectedEvents(cfg) {
-				return count, fmt.Errorf("RabbitMQ queues hold %d messages, expected %d",
-					total, cfg.Streams*expectedEvents(cfg))
+			if total != exp.Total() {
+				return count, fmt.Errorf("RabbitMQ queues hold %d messages, expected %d", total, exp.Total())
 			}
 			return count, nil
 		},
@@ -215,16 +214,16 @@ func queueIndex(name string, count int) int {
 	return int(hash.Sum32() % uint32(count))
 }
 
-func verifyQueuePayload(cfg bench.Config, index, queues int, payload []byte) error {
+func verifyQueuePayload(exp bench.Expect, index, queues int, payload []byte) error {
 	stream, seq, err := payloadIdentity(payload)
 	if err != nil {
 		return err
 	}
-	name := workload.Name(cfg.Namespace, stream)
+	name := workload.Name(exp.Namespace, stream)
 	if queueIndex(name, queues) != index || seq != 0 {
 		return fmt.Errorf("unexpected queue %d head for %s at sequence %d", index, name, seq)
 	}
-	return verifyReadback(cfg, name, payload)
+	return verifyReadback(exp, name, payload)
 }
 
 func dialRabbitMQ(ctx context.Context, address string) (*amqp.Connection, error) {
