@@ -1,5 +1,7 @@
 # Durable agent streams with two live subscribers
 
+[Latest Precog retest and updated comparison](../live-2026-11-30-precog-f024e98/README.md)
+
 This campaign attempted all 132 cases across 11 brokers and four stream counts.
 119 attempts passed the audit. Every counted attempt verified both live
 subscribers' complete payload sequences, two stable copies per publisher ACK,
