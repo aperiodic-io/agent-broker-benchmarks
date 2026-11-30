@@ -1,9 +1,21 @@
 # Agent broker benchmarks
 
-A reproducible benchmark for the durable event logs behind agent sessions. The primary
-metric is acknowledged events per second for 100, 1,000, 10,000, and 50,000 concurrent
-logical streams. Payload MiB/s, acknowledgment latency, CPU use and per-node memory are
-recorded alongside it.
+A reproducible benchmark for the durable event logs behind agent sessions. It has two
+metrics:
+
+- **Saturated throughput** (`agent-episode-v1`): acknowledged events per second for
+  100, 1,000, 10,000, and 50,000 concurrent logical streams in a closed loop with no
+  think time. This measures how fast a broker drains a backlog. A busy real
+  coding-agent session writes 0.2–0.3 events/s. At 100 streams each stream receives
+  tens to hundreds of events/s, so that cell is a history-depth and saturation test,
+  not 100 agents. The results tables report events/s per stream to show the rate.
+- **Session capacity** (`agent-paced-v1`): the largest number of concurrent sessions
+  served with p99 scheduled-to-ack latency within a target (default 50 ms) and zero
+  failed appends, in an open loop at measured session timing.
+  `agent-burst-v1` prices a multi-record append for co-written records.
+
+Payload MiB/s, acknowledgment latency, CPU use and per-node memory are recorded with
+both.
 
 The first full campaign covers 132 attempts at four stream counts. A ranked result
 requires three broker nodes and evidence
@@ -74,6 +86,32 @@ independent live subscribers per logical stream. Use a new output directory.
 Both subscribers must receive every event. The results include send-to-delivery
 latency and drain time alongside the producer and cgroup measurements.
 [Live subscriber layouts and timing](docs/methodology.md#two-live-subscribers)
+
+## Measure session capacity
+
+```sh
+python3 orchestration/run.py redis --profile agent-paced-v1 --sessions 10000 \
+  --warmup 30 --duration 60 --out results/local/redis-paced-smoke.json
+python3 orchestration/matrix.py --out results/local/paced --repetitions 3 \
+  --profile agent-paced-v1 --brokers precog nats redis -- \
+  --precog-binary ../precog-source/target/release/precog-node \
+  --precog-revision f024e985eccecd7ff447ebd70f5eb460fde8d9c7
+python3 orchestration/audit.py results/local/paced
+```
+
+Each record keeps its `agent-episode-v1` bytes and gets a deterministic send time from
+gap quantiles measured in real coding-agent logs. Sessions start in their stationary
+state, write one episode, then move to a fresh stream. Latency counts from the
+scheduled time. A cell runs 60 s of warm-up and 300 s of measurement by default, so a
+six-cardinality sweep takes about 40 minutes per broker and repetition, plus
+provisioning. `--sessions` overrides the matrix sweep (1,000 to 200,000 by default).
+`--p99-target-ms`, `--gap-cap`, `--warmup` and `--duration` follow the `--` on the
+matrix command. The summary reports capacity per broker and every cell's events/s,
+events/s per session, records per append, latency and CPU per event. A run whose
+driver falls behind its schedule (p99 lag above 5 ms) fails as client-limited.
+Use `--profile agent-burst-v1` to compare multi-record appends.
+[Workload](docs/workload.md#agent-paced-v1) ·
+[Methodology](docs/methodology.md#session-capacity-at-measured-timing)
 
 ## Generate the corpus
 

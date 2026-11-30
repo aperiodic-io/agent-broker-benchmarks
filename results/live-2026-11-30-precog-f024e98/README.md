@@ -8,12 +8,14 @@ Precog ran at `f024e985eccecd7ff447ebd70f5eb460fde8d9c7`, upstream `main` when t
 
 Each row reports the median of three runs. The subscriber column takes the worse p99 across the two readers per run.
 
-| Streams | Previous live appends/s | Latest live appends/s | Latest zero-subscriber appends/s | Latest live ACK p99 (ms) | Latest zero-subscriber ACK p99 (ms) | Latest subscriber p99 (ms) |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 13,195 | 12,856 | 18,858 | 21.00 | 13.52 | 40.52 |
-| 1,000 | 11,320 | 11,676 | 17,215 | 39.02 | 26.64 | 47.46 |
-| 10,000 | 10,352 | 10,608 | 15,064 | 50.46 | 33.13 | 59.74 |
-| 50,000 | 8,063 | 8,177 | 12,025 | 65.28 | 48.94 | 78.98 |
+| Streams | Previous live appends/s | Latest live appends/s | Latest zero-subscriber appends/s | Zero-subscriber appends/s per stream | Latest live ACK p99 (ms) | Latest zero-subscriber ACK p99 (ms) | Latest subscriber p99 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 13,195 | 12,856 | 18,858 | 188.58 | 21.00 | 13.52 | 40.52 |
+| 1,000 | 11,320 | 11,676 | 17,215 | 17.22 | 39.02 | 26.64 | 47.46 |
+| 10,000 | 10,352 | 10,608 | 15,064 | 1.51 | 50.46 | 33.13 | 59.74 |
+| 50,000 | 8,063 | 8,177 | 12,025 | 0.24 | 65.28 | 48.94 | 78.98 |
+
+Appends/s per stream is the rate each stream received. A busy real coding-agent session writes 0.2–0.3 events/s, so the 100-stream row, at roughly 600–900 times that rate, is a history-depth and saturation test, not 100 agents. Only the 50,000-stream row offers a realistic per-session rate. [Session capacity at measured timing](../../docs/workload.md#agent-paced-v1)
 
 All 24 Precog runs passed the audit. At 50,000 streams the live median rose
 1.4% compared with the previous build. With this same build, two subscribers

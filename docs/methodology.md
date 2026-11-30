@@ -32,6 +32,64 @@ uses a broker's own wire-specific compression or context codec for this baseline
 A full episode uses 14 records. Complete episodes repeat until at least 100,000
 records are measured, with one full episode minimum for every stream.
 
+## Session capacity at measured timing
+
+The saturated closed loop says how fast a broker drains a backlog. It does not say how
+many real sessions a cluster can serve within a latency target, which is the capacity
+question an operator asks. The timed profiles (`agent-paced-v1`, `agent-burst-v1` and
+the hypothetical `agent-deltas-v1`, see [workload](workload.md#agent-paced-v1)) answer
+it with an open loop. The durability contract, the failure rule and readback are
+unchanged.
+
+**Open loop.** Every record has a scheduled send time. A stream keeps one writer, strict
+order and at most one append in flight. If a record is due while the previous append
+on its stream is still in flight, it waits. Up to `-workers` appends are in flight
+across all streams (default 1,024 for timed profiles), each on its own adapter
+publisher, and any free one may serve any stream.
+
+**Latency.** Scheduled-to-ack latency runs from the record's scheduled time to the
+acknowledgment of the append that carries it. Waiting behind a slow append on the same
+stream therefore counts against the broker, which avoids coordinated omission.
+Append-to-ack latency runs from the adapter call to its acknowledgment, as in the
+fixed-work driver. Both include payload generation, tens of microseconds per record.
+Quantiles use a log-linear histogram with under 0.8% relative error.
+
+**Scheduling-lag guard.** Scheduling lag is the time from when an append could start
+(its group's scheduled time or the previous acknowledgment on the stream, whichever is
+later) to the adapter call. It covers timer lateness, payload generation and waiting
+for a free in-flight slot (`lane_waits` counts those waits). A run whose p99 lag
+exceeds `-max-lag` (default 5 ms) is client-limited: the driver exits non-zero, the
+result keeps its evidence with an error, and neither summaries nor capacity use it.
+The result also reports client CPU cores and microseconds per record, driver heap per
+session and peak RSS. On a 4-CPU client, an in-memory publisher at 400,000 sessions
+(46,700 records/s) measured p99 lag of 2 ms, 1.5 client cores and about 200 bytes of
+driver heap per session.
+
+**Window.** A cell is bounded by wall time, not by a record count: `-warmup` (default
+60 s) unmeasured, then `-duration` (default 300 s) measured. Records scheduled inside
+the window are measured. Every record scheduled before the window ends is sent and must
+be acknowledged; records after it are never sent. The driver emits `measure` and `done`
+phases at the window boundaries, so cgroup CPU and memory cover the same interval as
+the records. Events/s is measured records divided by the window length, and events/s
+per session divides it by the active sessions.
+
+**Capacity.** Sweep active sessions (default 1,000, 10,000, 25,000, 50,000, 100,000 and
+200,000). The headline is the largest swept session count at which every attempt is
+valid, none is client-limited, and the median p99 scheduled-to-ack latency is at most
+`-p99-target` (default 50 ms, a placeholder pending the owner's target), with the same
+holding at every smaller swept count. Report the limiting reason and refine the sweep
+around it. Summaries also report events/s, events/s per session, records per append,
+cluster CPU microseconds per record and memory.
+
+**Readback.** The driver tracks each stream's acknowledged record count, including
+warm-up and drain. Streams are sparse because sessions churn onto fresh streams, and
+episodes have different lengths. Readback samples 16 written streams evenly in
+identifier order and checks each broker exactly as for the fixed-work profile, against
+that stream's own count, and totals against all acknowledged records. The audit checks
+coverage from `readback_streams` and `readback_sample_events` in the result, and that
+repeats of a cell acknowledged the same records, which the deterministic schedule
+requires.
+
 ## Two live subscribers
 
 `--followers 2` keeps the same producer, payloads, durability barriers,
@@ -68,7 +126,11 @@ boundaries.
 
 ## Measurements
 
-Report events/s and logical payload MiB/s over the full measurement window. A single
+Report events/s and logical payload MiB/s over the full measurement window. Also
+report events/s per stream: a busy real coding-agent session writes 0.2–0.3 events/s.
+At 100 streams the saturated loop offers each stream tens to hundreds of events/s, so
+that cell tests history depth and contention rather than 100 agents. At 50,000 streams
+the per-stream rate is close to a real session's. A single
 failed append invalidates the case. The Go driver records p50, p95, p99, p99.9 and max
 ack latency. Latency begins when the producer calls the adapter after payload generation.
 Throughput includes generation, normal client processing and draining requests.

@@ -78,3 +78,16 @@ sync and peer completion, then compare warm and recently created streams at
 a fixed record count. This can distinguish cardinality cost from the different
 history shapes and device wait in the measured cells.
 [Current Precog table](../results/2026-11-29/precog-main-8723caa/summary.md)
+
+## Batch within a stream or coalesce across streams
+
+Precog spends about 110–125 µs of cluster CPU per append request but only about
+1.5–2 µs per extra record in the same request. Real sessions send one record at a
+time: replaying measured session timestamps with one append in flight per stream
+gives 1.00–1.13 records per append, and co-written bursts add at most about 5–20%.
+Cross-stream coalescing therefore matters far more than batching within a stream,
+which pays off only if a logger writes streamed model deltas (10–40 records/s per
+stream). `agent-paced-v1` measures session capacity at real timing,
+`agent-burst-v1` prices a multi-record append, and the hypothetical
+`agent-deltas-v1` covers the streamed-delta case.
+[Measured session timing](workload.md#measured-session-timing)
