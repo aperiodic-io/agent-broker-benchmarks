@@ -6,7 +6,7 @@ require (
 	github.com/Azure/go-amqp v1.7.0
 	github.com/apache/iggy/foreign/go v0.9.0
 	github.com/apache/pulsar-client-go v0.21.0
-	github.com/aperiodic-io/precog-client/go v0.0.0-20261201062125-41d65a615110
+	github.com/aperiodic-io/precog-client/go v0.0.0-20261201190619-1f6aa901ccae
 	github.com/nats-io/nats.go v1.47.0
 	github.com/rabbitmq/amqp091-go v1.10.0
 	github.com/redis/go-redis/v9 v9.17.2
