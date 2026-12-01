@@ -1,0 +1,50 @@
+{
+  "cases": [
+    [
+      1,
+      "precog",
+      10000
+    ],
+    [
+      1,
+      "redpanda",
+      10000
+    ],
+    [
+      2,
+      "redpanda",
+      10000
+    ],
+    [
+      2,
+      "precog",
+      10000
+    ],
+    [
+      3,
+      "redpanda",
+      10000
+    ],
+    [
+      3,
+      "precog",
+      10000
+    ]
+  ],
+  "seed": 20261128,
+  "runner_args": [
+    "--smoke",
+    "--warmup",
+    "30",
+    "--duration",
+    "90",
+    "--timeout",
+    "900",
+    "--precog-binary",
+    "/home/user/precog/target/release/precog-node",
+    "--precog-revision",
+    "f22665a093d4b1b20c2ffad16fe88b4c804152e9"
+  ],
+  "source_revision": "0cd08318ccd37d5a70b2c611057194d7d8c82cc5",
+  "profile": "agent-burst-v1"
+}

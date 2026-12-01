@@ -50,7 +50,14 @@ func (w batchWriter) AppendBatch(ctx context.Context, name string, events []work
 	return w.batch(ctx, name, events)
 }
 
-func Open(ctx context.Context, broker string, nodes []string, namespace, token string, workers int, live bool) (Target, error) {
+// Options are adapter settings that change what a broker is asked to do.
+type Options struct {
+	// PrecogCompression keeps the Precog client's default lz4 batch compression.
+	PrecogCompression bool
+}
+
+func Open(ctx context.Context, broker string, nodes []string, namespace, token string, workers int, live bool,
+	opts Options) (Target, error) {
 	if len(nodes) != 3 {
 		return Target{}, errors.New("three broker endpoints are required")
 	}
@@ -62,7 +69,7 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 	case "redpanda", "kafka", "robustmq":
 		return openKafka(ctx, broker, nodes, namespace)
 	case "precog":
-		return openPrecog(nodes, token)
+		return openPrecog(nodes, token, opts.PrecogCompression)
 	case "iggy":
 		return openIggy(ctx, nodes, namespace, token, workers)
 	case "rabbitmq":
@@ -71,6 +78,11 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 		return openPulsar(ctx, nodes, namespace)
 	case "artemis":
 		return openArtemis(ctx, nodes, live)
+	case "s2lite":
+		if live {
+			return Target{}, errors.New("s2-lite live subscribers are not qualified")
+		}
+		return openS2Lite(ctx, nodes, workers)
 	default:
 		return Target{}, fmt.Errorf("%s has no qualified adapter", broker)
 	}
@@ -341,9 +353,16 @@ func waitKafkaCluster(ctx context.Context, admin *kadm.Client, topic string) (ma
 	}
 }
 
+func precogCompression(on bool) string {
+	if on {
+		return "lz4 per batch (client default)"
+	}
+	return "none"
+}
+
 func stringPtr(s string) *string { return &s }
 
-func openPrecog(nodes []string, token string) (Target, error) {
+func openPrecog(nodes []string, token string, compress bool) (Target, error) {
 	if token == "" {
 		return Target{}, errors.New("Precog token is required")
 	}
@@ -365,7 +384,7 @@ func openPrecog(nodes []string, token string) (Target, error) {
 		p := producers[name]
 		if p == nil {
 			p = cl.Producer(name, "agent")
-			p.SetCompression(false)
+			p.SetCompression(compress)
 			producers[name] = p
 		}
 		return p
@@ -396,6 +415,6 @@ func openPrecog(nodes []string, token string) (Target, error) {
 			return verifyPrecog(ctx, cl, exp)
 		},
 		Evidence: map[string]any{"api": "Producer.Sync", "stable_copies": 2, "storage_nodes": 3,
-			"required_server_setting": "flush_delay_ms=0"},
+			"required_server_setting": "flush_delay_ms=0", "compression": precogCompression(compress)},
 	}, nil
 }

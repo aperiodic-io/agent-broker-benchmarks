@@ -26,9 +26,14 @@ flight. It does not create 50k sockets or claim 50k unacknowledged requests.
 
 The primary workload is saturated closed-loop durable ingestion with zero subscribers.
 The transport and storage systems can group commits across independent streams.
-Payload compression is disabled where supported. The same seeded event bytes are sent
-on every broker for the same cardinality, round count, and seed. The generator never
-uses a broker's own wire-specific compression or context codec for this baseline.
+Payload compression is disabled where supported, except for Precog. The same seeded
+event bytes are sent on every broker for the same cardinality, round count, and seed.
+The generator never uses a broker's own context codec. Precog's client compresses each
+batch with lz4 by default, so the benchmark keeps that default (`--precog-compression on`,
+recorded as `precog_compression`) and can rerun Precog with `off` to report both. The
+seeded payloads compress to about 38% of their size with lz4 one record at a time, so
+compression moves Precog's network and storage bytes, not the number of records.
+Results before December 2026 ran Precog uncompressed.
 A full episode uses 14 records. Complete episodes repeat until at least 100,000
 records are measured, with one full episode minimum for every stream.
 
@@ -153,7 +158,8 @@ otherwise idle machine for comparisons and retain the pressure data with the res
 After timing, the driver verifies regenerated payload bytes. Precog replays all
 events on evenly spaced sampled streams. JetStream checks total messages and the
 first and last messages by sampled subject. Redis and Valkey check sampled stream
-lengths and the first and last payload. Kafka, Redpanda, Iggy and Pulsar sample
+lengths and the first and last payload. s2-lite checks each sampled stream's tail
+and replays every record of it. Kafka, Redpanda, Iggy and Pulsar sample
 partition tails. RobustMQ scans the full log and checks each stream's regenerated
 payloads and sequence order. This distinguishes unused offsets from duplicate
 or missing records. RabbitMQ checks total queue depth and samples queue heads.
@@ -166,5 +172,5 @@ Kafka, Redpanda, Iggy, RobustMQ and Pulsar share twelve physical partitions keye
 by the logical stream identifier. RabbitMQ and Artemis use twelve keyed queue
 buckets. Those layouts model shared durable ingress. Redis and Valkey store one
 stream key per session. JetStream provides per-subject lookup on one file-backed
-stream. Precog provides native per-session replay. Keep these API differences
+stream. Precog and s2-lite provide native per-session replay. Keep these API differences
 with the timing results when choosing a system for independent agent streams.

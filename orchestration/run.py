@@ -2,6 +2,7 @@
 """Run one isolated three-node benchmark and retain its evidence as JSON."""
 import argparse
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -17,7 +18,7 @@ import subprocess
 import tempfile
 import time
 import uuid
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 from pathlib import Path
 from contextlib import contextmanager
 import fcntl
@@ -39,7 +40,7 @@ DEBIAN = "docker.io/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74
 IMAGES = {
     "nats": DEBIAN,
     "redis": "docker.io/library/redis@sha256:987c376c727652f99625c7d205a1cba3cb2c53b92b0b62aade2bd48ee1593232",
-    "redpanda": "redpandadata/redpanda@sha256:9a47c1f8d6736f98fa2616f6f0b715c051cb0bdac1a1176e38321bf45a5b572d",
+    "redpanda": "redpandadata/redpanda@sha256:260532f70fd840bf2159106bd4ef900f199c1f5ca2a23cb362642320513b90f5",
     "kafka": "apache/kafka@sha256:bff074a5d0051dbc0bbbcd25b045bb1fe84833ec0d3c7c965d1797dd289ec88f",
     "precog": DEBIAN,
     "iggy": "apache/iggy@sha256:b35fc2841964f2962a5f164d33b3ae3a9de99a66920defd3cd8a1c039470602d",
@@ -48,7 +49,13 @@ IMAGES = {
     "robustmq": "ghcr.io/robustmq/robustmq@sha256:d2b22aa7320e8d8b2b4b512c57aeeb9d4fe3d98b132796aafd6c25e388641de9",
     "artemis": "apache/activemq-artemis@sha256:8e226a9885333ea5140cbedca49ee2db9bd5a59bee80844f8cf984f8e5173276",
     "valkey": "valkey/valkey@sha256:d827e7f7552cdee40cc7482dbae9da020f42bc47669af6f71182a4ef76a22773",
+    # s2-lite and Silo binaries run on the Debian base; they are copied out of
+    # these pinned images at provisioning (S2_IMAGE, SILO_IMAGE).
+    "s2lite": DEBIAN,
 }
+S2_IMAGE = "ghcr.io/s2-streamstore/s2@sha256:8bd9d986dbaf85602cf263c02b35cf6c6c3149763425fee6bd0dd09ce8e2f249"
+SILO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"
+S2LITE_BUCKET = "s2lite"
 
 
 def command(*args, timeout=30, check=True):
@@ -179,7 +186,7 @@ class Deployment:
                       ("cpu.max", "memory.max", "memory.swap.max", "cpuset.cpus.effective")}
             verify_budget(limits, cpu)
         self.cgroups.append(group)
-        redacted = {k: "<generated>" if k.endswith(("PASSWORD", "PASS", "SECRET")) else v
+        redacted = {k: "<generated>" if k.endswith(("PASSWORD", "PASS", "SECRET", "SECRET_ACCESS_KEY")) else v
                     for k, v in (env or {}).items()}
         self.specs.append({"name": name, "node_index": i, "image": image, "image_id": info["Image"], "limits": limits,
                            "argv": args, "environment": redacted, "entrypoint": entry,
@@ -213,6 +220,8 @@ class Deployment:
             self.provision_robustmq()
         if broker == "artemis":
             self.provision_artemis()
+        if broker == "s2lite":
+            self.provision_s2lite()
         for i, endpoint in enumerate(self.nodes):
             if broker == "nats":
                 routes = ", ".join(f"nats://127.0.0.1:{port+10+j}" for j in range(3) if j != i)
@@ -515,6 +524,60 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
                    "IGGY_CLUSTER_AUTH_SHARED_SECRET": secret}
             self.start(i, ["--replica-id", str(i)], env, security="seccomp=unconfined")
 
+    def provision_s2lite(self):
+        ips = self.create_bridge(static_ips=True)
+        self.token = uuid.uuid4().hex
+        binaries = {}
+        # s2-lite's HTTP client needs a CA bundle to build, even for plain HTTP; take the image's own.
+        for image, source, name in ((S2_IMAGE, "/app/s2", "s2"), (SILO_IMAGE, "/usr/bin/silo", "silo"),
+                                    (S2_IMAGE, "/etc/ssl/certs/ca-certificates.crt", "s2-ca-certificates.crt")):
+            container = command("docker", "create", image, timeout=90)
+            try:
+                command("docker", "cp", f"{container}:{source}", str(self.work / name), timeout=90)
+            finally:
+                command("docker", "rm", container)
+            binaries[name] = {"image": image, "sha256": sha256sum(self.work / name)}
+        self.readiness["binaries"] = binaries
+        script = self.work / "s2lite-node.sh"
+        shutil.copy2(ROOT / "orchestration/s2lite-node.sh", script)
+        self.config_paths.append(script)
+        endpoints = " ".join(f"http://{ip}:9000/bench/data{i}" for i, ip in enumerate(ips))
+        storage = {"SILO_ENDPOINTS": endpoints, "MINIO_ROOT_USER": "agentbench", "MINIO_ROOT_PASSWORD": self.token,
+                   "MINIO_STORAGE_CLASS_STANDARD": "EC:1", "MINIO_BROWSER": "off"}
+        lite = {"S2LITE_BUCKET": S2LITE_BUCKET, "AWS_ENDPOINT_URL_S3": f"http://{ips[0]}:9000",
+                "AWS_ACCESS_KEY_ID": "agentbench", "AWS_SECRET_ACCESS_KEY": self.token, "AWS_REGION": "us-east-1",
+                "SL8_FLUSH_INTERVAL": f"{self.opts.s2lite_flush_ms}ms", "S2LITE_NO_DASHBOARD": "1",
+                "SSL_CERT_FILE": "/bench/s2-ca-certificates.crt"}
+        for i, ip in enumerate(ips):
+            self.start(i, ["/bench/s2lite-node.sh", str(i)], {**storage, **(lite if i == 0 else {})},
+                       entry="/bin/bash", ip=ip)
+        direct = build_opener(ProxyHandler({}))
+        deadline = time.monotonic() + 120
+        while True:
+            disk_guard(self.work, self.opts.reserve_gib, self.opts.docker_root)
+            try:
+                with direct.open(f"http://{ips[0]}:9000/minio/health/cluster", timeout=1) as health:
+                    if health.status == 200:
+                        break
+            except OSError:
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Silo erasure set never reported write quorum")
+            if any(command("docker", "inspect", "-f", "{{.State.Running}}", n) != "true" for n in self.names):
+                raise RuntimeError("a Silo node exited during startup")
+            time.sleep(.5)
+        layout = command("docker", "logs", self.names[0], check=False)
+        if "1 set(s), 3 drives per set" not in layout:
+            raise RuntimeError("Silo did not form one erasure set of three drives")
+        direct.open(s3_bucket_request(f"http://{ips[0]}:9000", S2LITE_BUCKET, "agentbench", self.token),
+                    timeout=10).close()
+        (self.work / "s2lite-bucket-ready").touch()
+        self.readiness["silo"] = {"erasure_set_drives": 3, "storage_class_standard": "EC:1",
+                                  "write_quorum": 2, "bucket": S2LITE_BUCKET}
+        self.readiness["s2lite"] = {"flush_interval_ms": self.opts.s2lite_flush_ms, "object_store": "Silo (S3 API)"}
+        # endpoint 0 is s2-lite; the others are the Silo nodes that hold its data.
+        self.nodes = [f"{ips[0]}:8080", f"{ips[1]}:9000", f"{ips[2]}:9000"]
+
     def provision_precog(self):
         if not self.opts.precog_binary:
             raise RuntimeError("--precog-binary and --precog-revision are required")
@@ -669,10 +732,32 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
             row["broker_logs"] = logs
 
 
+def s3_bucket_request(endpoint, bucket, access, secret, region="us-east-1"):
+    """A SigV4-signed S3 CreateBucket request (no SDK on the runner host)."""
+    def sign(key, text):
+        return hmac.new(key, text.encode(), hashlib.sha256).digest()
+    host = endpoint.split("//", 1)[1]
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    day = stamp[:8]
+    empty = hashlib.sha256(b"").hexdigest()
+    signed = "host;x-amz-content-sha256;x-amz-date"
+    canonical = (f"PUT\n/{bucket}\n\nhost:{host}\nx-amz-content-sha256:{empty}\nx-amz-date:{stamp}\n\n"
+                 f"{signed}\n{empty}")
+    scope = f"{day}/{region}/s3/aws4_request"
+    text = f"AWS4-HMAC-SHA256\n{stamp}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
+    key = sign(sign(sign(sign(("AWS4" + secret).encode(), day), region), "s3"), "aws4_request")
+    signature = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+    return Request(f"{endpoint}/{bucket}", method="PUT", headers={
+        "x-amz-date": stamp, "x-amz-content-sha256": empty,
+        "Authorization": f"AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed}, Signature={signature}"})
+
+
 def driver_args(opts, nodes):
     args = [str(opts.driver), "-broker", opts.broker, "-endpoints", ",".join(nodes),
             "-namespace", opts.namespace, "-workers", str(opts.workers), "-seed", str(opts.seed),
             "-timeout", f"{opts.timeout}s"]
+    if opts.broker == "precog":
+        args.append(f"-precog-compression={'true' if opts.precog_compression == 'on' else 'false'}")
     if opts.profile in TIMED:
         return args + ["-profile", opts.profile, "-sessions", str(opts.sessions),
                        "-warmup", f"{opts.warmup}s", "-duration", f"{opts.duration}s",
@@ -787,6 +872,10 @@ def options():
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--precog-binary", type=Path)
     p.add_argument("--precog-revision")
+    p.add_argument("--precog-compression", choices=("on", "off"), default="on",
+                   help="Precog client batch compression: on is the client default (lz4), off sends raw batches")
+    p.add_argument("--s2lite-flush-ms", type=int, default=5,
+                   help="SlateDB WAL flush interval for s2-lite (its own local default; 50 for S3 buckets)")
     p.add_argument("--nats-binary", type=Path, default=ROOT / "bin/nats-server")
     p.add_argument("--out", type=Path, required=True)
     opts = p.parse_args()
@@ -878,6 +967,9 @@ def run(opts):
            "disk_free_start_bytes": disk_guard(opts.data_root, opts.reserve_gib, opts.docker_root)}
     if opts.broker == "precog":
         row["precog_binary_sha256"] = sha256sum(opts.precog_binary)
+        row["precog_compression"] = opts.precog_compression
+    if opts.broker == "s2lite":
+        row["s2lite_flush_ms"] = opts.s2lite_flush_ms
     if opts.broker == "nats":
         row["nats_revision"] = NATS_REVISION
         row["nats_binary_sha256"] = NATS_BINARY_SHA256
