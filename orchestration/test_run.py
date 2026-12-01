@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from run import GIB, disk_guard, driver_args, verify_budget
+from run import GIB, disk_guard, driver_args, s3_bucket_request, verify_budget
 
 
 class Budget(unittest.TestCase):
@@ -33,9 +33,29 @@ class Driver(unittest.TestCase):
         opts = SimpleNamespace(driver=Path("bin/agent-bench"), broker="precog", namespace="bench", workers=1024,
                                seed=7, timeout=600, profile="agent-paced-v1", sessions=50000, warmup=60,
                                duration=300, gap_cap=900, burst_window_ms=10, linger_ms=0, p99_target_ms=50,
-                               max_lag_ms=5)
+                               max_lag_ms=5, precog_compression="on")
         args = driver_args(opts, ["a:1", "b:1", "c:1"])
         self.assertIn("-sessions", args)
         self.assertEqual(args[args.index("-duration") + 1], "300s")
         self.assertEqual(args[args.index("-p99-target") + 1], "50ms")
         self.assertNotIn("-rounds", args)
+
+    def test_precog_compression_is_explicit_and_only_for_precog(self):
+        base = dict(driver=Path("bin/agent-bench"), namespace="bench", workers=128, seed=7, timeout=600,
+                    profile="agent-episode-v1", streams=100, rounds=14, followers=0)
+        on = driver_args(SimpleNamespace(**base, broker="precog", precog_compression="on"), ["a:1"] * 3)
+        off = driver_args(SimpleNamespace(**base, broker="precog", precog_compression="off"), ["a:1"] * 3)
+        other = driver_args(SimpleNamespace(**base, broker="s2lite", precog_compression="off"), ["a:1"] * 3)
+        self.assertIn("-precog-compression=true", on)
+        self.assertIn("-precog-compression=false", off)
+        self.assertFalse(any(a.startswith("-precog-compression") for a in other))
+
+
+class S3(unittest.TestCase):
+    def test_bucket_request_is_signed_for_the_host_and_path(self):
+        request = s3_bucket_request("http://10.0.0.1:9000", "s2lite", "user", "secret")
+        self.assertEqual((request.get_method(), request.full_url), ("PUT", "http://10.0.0.1:9000/s2lite"))
+        auth = request.get_header("Authorization")
+        self.assertRegex(auth, r"^AWS4-HMAC-SHA256 Credential=user/\d{8}/us-east-1/s3/aws4_request, "
+                               r"SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=[0-9a-f]{64}$")
+        self.assertNotIn("secret", auth)

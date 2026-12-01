@@ -41,6 +41,8 @@ func run() error {
 	flag.DurationVar(&paced.Linger, "linger", 0, "batched profiles: merge records due within this of a group's first")
 	flag.DurationVar(&paced.Target, "p99-target", 50*time.Millisecond, "timed profiles: p99 scheduled-to-ack target")
 	flag.DurationVar(&paced.MaxLag, "max-lag", 5*time.Millisecond, "timed profiles: p99 scheduling lag limit")
+	flag.BoolVar(&adapterOptions.PrecogCompression, "precog-compression", true,
+		"Precog: keep the client's default lz4 batch compression (false sends uncompressed batches)")
 	flag.Parse()
 	if workload.Timed(*profile) {
 		return runTimed(*profile, paced, cfg, *broker, *endpoints, *corpus, *followers, *timeout)
@@ -74,7 +76,7 @@ func run() error {
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 	target, err := adapters.Open(ctx, *broker, strings.Split(*endpoints, ","), cfg.Namespace,
-		os.Getenv("AGENT_BENCH_TOKEN"), min(cfg.Streams, cfg.Workers), *followers != 0)
+		os.Getenv("AGENT_BENCH_TOKEN"), min(cfg.Streams, cfg.Workers), *followers != 0, adapterOptions)
 	if err != nil {
 		return err
 	}
@@ -147,6 +149,9 @@ func run() error {
 	return enc.Encode(output)
 }
 
+// adapterOptions holds broker-specific settings named by flags.
+var adapterOptions adapters.Options
+
 func runTimed(profile string, cfg bench.PacedConfig, fixed bench.Config, broker, endpoints string,
 	corpus bool, followers int, timeout time.Duration) error {
 	cfg.Profile, cfg.Namespace, cfg.Seed = profile, fixed.Namespace, fixed.Seed
@@ -177,7 +182,7 @@ func runTimed(profile string, cfg bench.PacedConfig, fixed bench.Config, broker,
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	target, err := adapters.Open(ctx, broker, strings.Split(endpoints, ","), cfg.Namespace,
-		os.Getenv("AGENT_BENCH_TOKEN"), cfg.Lanes, false)
+		os.Getenv("AGENT_BENCH_TOKEN"), cfg.Lanes, false, adapterOptions)
 	if err != nil {
 		return err
 	}
