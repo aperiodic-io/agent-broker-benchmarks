@@ -159,7 +159,8 @@ After timing, the driver verifies regenerated payload bytes. Precog replays all
 events on evenly spaced sampled streams. JetStream checks total messages and the
 first and last messages by sampled subject. Redis and Valkey check sampled stream
 lengths and the first and last payload. s2-lite checks each sampled stream's tail
-and replays every record of it. Kafka, Redpanda, Iggy and Pulsar sample
+and replays every record of it. PostgreSQL replays each sampled stream from the primary
+and checks its row count on a standby. Kafka, Redpanda, Iggy and Pulsar sample
 partition tails. RobustMQ scans the full log and checks each stream's regenerated
 payloads and sequence order. This distinguishes unused offsets from duplicate
 or missing records. RabbitMQ checks total queue depth and samples queue heads.
@@ -172,5 +173,6 @@ Kafka, Redpanda, Iggy, RobustMQ and Pulsar share twelve physical partitions keye
 by the logical stream identifier. RabbitMQ and Artemis use twelve keyed queue
 buckets. Those layouts model shared durable ingress. Redis and Valkey store one
 stream key per session. JetStream provides per-subject lookup on one file-backed
-stream. Precog and s2-lite provide native per-session replay. Keep these API differences
+stream. Precog and s2-lite provide native per-session replay; PostgreSQL replays a session
+through its (stream, seq) primary key. Keep these API differences
 with the timing results when choosing a system for independent agent streams.

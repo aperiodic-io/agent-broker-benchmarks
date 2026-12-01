@@ -78,6 +78,11 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 		return openPulsar(ctx, nodes, namespace)
 	case "artemis":
 		return openArtemis(ctx, nodes, live)
+	case "postgres":
+		if live {
+			return Target{}, errors.New("Postgres live subscribers are not qualified")
+		}
+		return openPostgres(ctx, nodes, token, workers)
 	case "s2lite":
 		if live {
 			return Target{}, errors.New("s2-lite live subscribers are not qualified")

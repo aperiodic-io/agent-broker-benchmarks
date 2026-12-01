@@ -49,6 +49,7 @@ IMAGES = {
     "robustmq": "ghcr.io/robustmq/robustmq@sha256:d2b22aa7320e8d8b2b4b512c57aeeb9d4fe3d98b132796aafd6c25e388641de9",
     "artemis": "apache/activemq-artemis@sha256:8e226a9885333ea5140cbedca49ee2db9bd5a59bee80844f8cf984f8e5173276",
     "valkey": "valkey/valkey@sha256:d827e7f7552cdee40cc7482dbae9da020f42bc47669af6f71182a4ef76a22773",
+    "postgres": "docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
     # s2-lite and Silo binaries run on the Debian base; they are copied out of
     # these pinned images at provisioning (S2_IMAGE, SILO_IMAGE).
     "s2lite": DEBIAN,
@@ -56,6 +57,7 @@ IMAGES = {
 S2_IMAGE = "ghcr.io/s2-streamstore/s2@sha256:8bd9d986dbaf85602cf263c02b35cf6c6c3149763425fee6bd0dd09ce8e2f249"
 SILO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"
 S2LITE_BUCKET = "s2lite"
+POSTGRES_CONNECTIONS = 300
 
 
 def command(*args, timeout=30, check=True):
@@ -222,6 +224,8 @@ class Deployment:
             self.provision_artemis()
         if broker == "s2lite":
             self.provision_s2lite()
+        if broker == "postgres":
+            self.provision_postgres()
         for i, endpoint in enumerate(self.nodes):
             if broker == "nats":
                 routes = ", ".join(f"nats://127.0.0.1:{port+10+j}" for j in range(3) if j != i)
@@ -524,6 +528,33 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
                    "IGGY_CLUSTER_AUTH_SHARED_SECRET": secret}
             self.start(i, ["--replica-id", str(i)], env, security="seccomp=unconfined")
 
+    def provision_postgres(self):
+        self.token = uuid.uuid4().hex
+        port = self.opts.port
+        primary = self.work / "postgres-primary.conf"
+        primary.write_text(f"""# agent-broker-benchmarks: durable quorum commit on 2 of 3 nodes
+fsync = on
+full_page_writes = on
+synchronous_commit = on
+synchronous_standby_names = 'ANY 1 (node1, node2)'
+wal_level = replica
+max_wal_senders = 10
+max_replication_slots = 10
+hot_standby = on
+max_connections = {POSTGRES_CONNECTIONS}
+shared_buffers = 1GB
+max_wal_size = 4GB
+""")
+        self.config_paths.append(primary)
+        script = self.work / "postgres-node.sh"
+        shutil.copy2(ROOT / "orchestration/postgres-node.sh", script)
+        self.config_paths.append(script)
+        for i in range(3):
+            self.start(i, ["/bench/postgres-node.sh", str(i), str(port + i), str(port)],
+                       {"POSTGRES_PASSWORD": self.token}, entry="/bin/bash")
+            if i == 0:
+                self.wait_listener(self.nodes[0], time.monotonic() + 60)
+
     def provision_s2lite(self):
         ips = self.create_bridge(static_ips=True)
         self.token = uuid.uuid4().hex
@@ -664,6 +695,19 @@ ports = {{ tcp = {port+i}, tcp_replica = {port+10+i}, http = {port+20+i}, quic =
                 time.sleep(.5)
             else:
                 raise RuntimeError(f"RabbitMQ cluster expected three running members: {status[-4000:]}")
+        if self.opts.broker == "postgres":
+            query = ("SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming' "
+                     "AND sync_state = 'quorum' AND application_name IN ('node1', 'node2')")
+            while True:
+                streaming = command("docker", "exec", "-e", f"PGPASSWORD={self.token}", self.names[0], "psql",
+                                    "-h", "127.0.0.1", "-p", str(self.ports[0]), "-U", "postgres", "-Atc",
+                                    query, timeout=10, check=False)
+                if streaming == "2":
+                    self.readiness["quorum_standbys_streaming"] = 2
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"Postgres standbys never reached quorum streaming: {streaming[-2000:]}")
+                time.sleep(.5)
         if self.opts.broker in ("redis", "valkey"):
             while True:
                 info = command("docker", "exec", self.names[0], f"{self.opts.broker}-cli", "-p",
