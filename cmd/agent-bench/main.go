@@ -21,7 +21,7 @@ import (
 
 func run() error {
 	broker := flag.String("broker", "", "broker adapter")
-	endpoints := flag.String("endpoints", "", "three comma-separated broker endpoints")
+	endpoints := flag.String("endpoints", "", "comma-separated broker endpoints: three, or three or six for Precog")
 	corpus := flag.Bool("corpus", false, "emit generated JSON records instead of connecting")
 	followers := flag.Int("followers", 0, "independent live subscribers per stream (0 or 2)")
 	cfg := bench.Config{}

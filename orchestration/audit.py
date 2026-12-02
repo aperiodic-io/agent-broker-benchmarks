@@ -81,7 +81,7 @@ def episode_problems(row, broker, streams):
         problems.append("event counts do not cover every stream and round")
     if result.get("workload") != EPISODE:
         problems.append("unexpected workload")
-    readbacks = {"precog": 16 * (rounds + 2), "s2lite": 16 * (rounds + 2), "postgres": 16 * (rounds + 2), "nats": 32, "redis": 32, "valkey": 32, "artemis": 36}
+    readbacks = {"precog": 16 * (rounds + 2), "precog6": 16 * (rounds + 2), "s2lite": 16 * (rounds + 2), "postgres": 16 * (rounds + 2), "nats": 32, "redis": 32, "valkey": 32, "artemis": 36}
     if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":
         readbacks[broker] = streams * (rounds + 2)
     if row.get("followers"):
@@ -118,7 +118,7 @@ def timed_problems(row, broker, profile):
     if result.get("meets_target") != (result.get("scheduled_to_ack_ms", {}).get("p99", math.inf)
                                       <= result.get("p99_target_ms", -1)):
         problems.append("target verdict disagrees with the p99")
-    readbacks = {"precog": row.get("readback_sample_events"), "s2lite": row.get("readback_sample_events"), "postgres": row.get("readback_sample_events"), "nats": 2 * row.get("readback_streams", 0),
+    readbacks = {"precog": row.get("readback_sample_events"), "precog6": row.get("readback_sample_events"), "s2lite": row.get("readback_sample_events"), "postgres": row.get("readback_sample_events"), "nats": 2 * row.get("readback_streams", 0),
                  "redis": 2 * row.get("readback_streams", 0), "valkey": 2 * row.get("readback_streams", 0),
                  "artemis": 36}
     if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":

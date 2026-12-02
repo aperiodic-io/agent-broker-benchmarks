@@ -43,6 +43,7 @@ IMAGES = {
     "redpanda": "redpandadata/redpanda@sha256:260532f70fd840bf2159106bd4ef900f199c1f5ca2a23cb362642320513b90f5",
     "kafka": "apache/kafka@sha256:bff074a5d0051dbc0bbbcd25b045bb1fe84833ec0d3c7c965d1797dd289ec88f",
     "precog": DEBIAN,
+    "precog6": DEBIAN,
     "iggy": "apache/iggy@sha256:b35fc2841964f2962a5f164d33b3ae3a9de99a66920defd3cd8a1c039470602d",
     "rabbitmq": "docker.io/library/rabbitmq@sha256:b736d649308e1b3e1a116c3f36986b605ee3d03e88f10166be2900083d2e63f2",
     "pulsar": "apachepulsar/pulsar@sha256:c30ad1646e00b2a7c9e89de949a91b6506afc5f1bd3f402a23eefc46990def88",
@@ -54,6 +55,17 @@ IMAGES = {
     # these pinned images at provisioning (S2_IMAGE, SILO_IMAGE).
     "s2lite": DEBIAN,
 }
+
+
+def is_precog(broker):
+    return broker in ("precog", "precog6")
+
+
+def node_count(broker):
+    """Broker nodes a cluster runs: three, or six for precog6."""
+    return 6 if broker == "precog6" else 3
+
+
 S2_IMAGE = "ghcr.io/s2-streamstore/s2@sha256:8bd9d986dbaf85602cf263c02b35cf6c6c3149763425fee6bd0dd09ce8e2f249"
 SILO_IMAGE = "pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329"
 S2LITE_BUCKET = "s2lite"
@@ -76,11 +88,11 @@ def cpu_set(spec):
     return cpus
 
 
-def verify_budget(values, cpu):
+def verify_budget(values, cpu, cpus=2):
     quota, period = values["cpu.max"].split()
-    if quota == "max" or int(quota) != int(period) * 2:
-        raise RuntimeError(f"cpu.max does not configure two CPUs: {values['cpu.max']}")
-    expect = {"cpuset.cpus.effective": {cpu, cpu + 1}, "memory.max": str(BUDGET),
+    if quota == "max" or int(quota) != int(period) * cpus:
+        raise RuntimeError(f"cpu.max does not configure {cpus} CPUs: {values['cpu.max']}")
+    expect = {"cpuset.cpus.effective": set(range(cpu, cpu + cpus)), "memory.max": str(BUDGET),
               "memory.swap.max": "0"}
     for key, value in expect.items():
         actual = cpu_set(values[key]) if key.startswith("cpuset") else values[key]
@@ -133,18 +145,20 @@ class Deployment:
         self.token = ""
         self.network = None
         self.readiness = {}
-        self.ports = [opts.port + i for i in range(3)]
+        self.count = node_count(opts.broker)
+        self.ports = [opts.port + i for i in range(self.count)]
         self.nodes = [f"127.0.0.1:{p}" for p in self.ports]
 
     def start(self, i, args, env=None, entry=None, security=None, ip=None, directory=None):
         disk_guard(self.work, self.opts.reserve_gib, self.opts.docker_root)
         name = f"agent-bench-{self.run_id}-{i}"
         image = IMAGES[self.opts.broker]
-        cpu = self.opts.first_cpu + i * 2
-        config = ["--cpus", "2", "--cpuset-cpus", f"{cpu}-{cpu + 1}",
+        cpus = self.opts.node_cpus
+        cpu = self.opts.first_cpu + i * cpus
+        config = ["--cpus", str(cpus), "--cpuset-cpus", f"{cpu}-{cpu + cpus - 1}",
                   "--memory", str(BUDGET), "--memory-swap", str(BUDGET)]
         if self.opts.smoke:
-            config = ["--cpus", "2", "--memory", str(SMOKE_BUDGET), "--memory-swap", str(SMOKE_BUDGET)]
+            config = ["--cpus", str(cpus), "--memory", str(SMOKE_BUDGET), "--memory-swap", str(SMOKE_BUDGET)]
         files = min(65536, resource.getrlimit(resource.RLIMIT_NOFILE)[1]) if self.opts.smoke else 65536
         options = ["--label", f"org.aperiodic.agent-bench={self.run_id}", "--network", self.network or "host",
                    "--ulimit", f"nofile={files}:{files}", "--mount", f"type=bind,src={self.work},dst=/bench",
@@ -186,7 +200,7 @@ class Deployment:
             group = Path("/sys/fs/cgroup") / relative.lstrip("/")
             limits = {f: (group / f).read_text().strip() for f in
                       ("cpu.max", "memory.max", "memory.swap.max", "cpuset.cpus.effective")}
-            verify_budget(limits, cpu)
+            verify_budget(limits, cpu, cpus)
         self.cgroups.append(group)
         redacted = {k: "<generated>" if k.endswith(("PASSWORD", "PASS", "SECRET", "SECRET_ACCESS_KEY")) else v
                     for k, v in (env or {}).items()}
@@ -204,11 +218,11 @@ class Deployment:
     def provision(self):
         broker = self.opts.broker
         port = self.opts.port
-        for i in range(3):
+        for i in range(self.count):
             path = self.work / f"data{i}"
             path.mkdir()
             path.chmod(0o777)
-        if broker == "precog":
+        if is_precog(broker):
             self.provision_precog()
         if broker == "nats":
             shutil.copy2(self.opts.nats_binary, self.work / "nats-server")
@@ -266,7 +280,7 @@ cluster {{ name: agentbench, listen: 127.0.0.1:{port+10+i}, routes: [{routes}] }
       port: {port+20+i}
 """, "yaml", folder=f"data{i}")
                 os.chown(self.work / f"data{i}" / f"node{i}.yaml", 101, 101)
-                self.start(i, ["redpanda", "start", "--config", conf, "--smp", "2", "--memory", "4096M",
+                self.start(i, ["redpanda", "start", "--config", conf, "--smp", str(self.opts.node_cpus), "--memory", "4096M",
                                "--reserve-memory", "0M", "--overprovisioned", "--check=false",
                                "--unsafe-bypass-fsync=false",
                                "--kafka-addr", endpoint, "--advertise-kafka-addr", endpoint,
@@ -613,10 +627,12 @@ max_wal_size = 4GB
         if not self.opts.precog_binary:
             raise RuntimeError("--precog-binary and --precog-revision are required")
         shutil.copy2(self.opts.precog_binary, self.work / "precog-node")
-        command(str(self.opts.precog_binary), "init", "--dir", str(self.work), "--nodes", "3",
+        command(str(self.opts.precog_binary), "init", "--dir", str(self.work), "--nodes", str(self.count),
                 "--base-port", str(self.opts.port), "--segment-mb", "64")
         self.token = json.loads((self.work / "cluster.json").read_text())["token"]
-        for i in range(3):
+        # Each stream is stored on target_copies of the nodes (all of them in a three-node
+        # cluster; three of six, by rendezvous hashing, in a six-node one).
+        for i in range(self.count):
             path = self.work / f"node-{i}.json"
             cfg = json.loads(path.read_text())
             cfg.update(data_dir=f"/bench/data{i}", target_copies=3, flush_delay_ms=0, dedup_window_ms=None)
@@ -797,10 +813,11 @@ def s3_bucket_request(endpoint, bucket, access, secret, region="us-east-1"):
 
 
 def driver_args(opts, nodes):
-    args = [str(opts.driver), "-broker", opts.broker, "-endpoints", ",".join(nodes),
+    args = [str(opts.driver), "-broker", "precog" if is_precog(opts.broker) else opts.broker,
+            "-endpoints", ",".join(nodes),
             "-namespace", opts.namespace, "-workers", str(opts.workers), "-seed", str(opts.seed),
             "-timeout", f"{opts.timeout}s"]
-    if opts.broker == "precog":
+    if is_precog(opts.broker):
         args.append(f"-precog-compression={'true' if opts.precog_compression == 'on' else 'false'}")
     if opts.profile in TIMED:
         return args + ["-profile", opts.profile, "-sessions", str(opts.sessions),
@@ -908,6 +925,8 @@ def options():
     p.add_argument("--driver", type=Path, default=ROOT / "bin/agent-bench")
     p.add_argument("--port", type=int, default=27310)
     p.add_argument("--first-cpu", type=int, default=2)
+    p.add_argument("--node-cpus", type=int, choices=(1, 2), default=2,
+                   help="CPUs per broker node (a cgroup quota; pinned outside --smoke)")
     p.add_argument("--client-cpus")
     p.add_argument("--smoke", action="store_true",
                    help="unpinned cgroup v1 check that a broker runs; never publishable")
@@ -943,11 +962,11 @@ def options():
         opts.client_cpus = opts.client_cpus or ",".join(map(str, sorted(os.sched_getaffinity(0))))
     else:
         opts.client_cpus = opts.client_cpus or "8-11"
-        brokers = set(range(opts.first_cpu, opts.first_cpu + 6))
+        brokers = set(range(opts.first_cpu, opts.first_cpu + node_count(opts.broker) * opts.node_cpus))
         clients = cpu_set(opts.client_cpus)
         if brokers & clients or not brokers | clients <= os.sched_getaffinity(0):
             p.error("broker and client CPUs must be available and disjoint")
-    if opts.broker == "precog" and (not opts.precog_binary or
+    if is_precog(opts.broker) and (not opts.precog_binary or
                                   not re.fullmatch("[0-9a-f]{40}", opts.precog_revision or "")):
         p.error("Precog needs a binary and its full source revision")
     if opts.broker == "nats":
@@ -998,18 +1017,19 @@ def run(opts):
     row = {"schema": 1, "broker": opts.broker, "profile": opts.profile, "seed": opts.seed,
            "namespace": opts.namespace, "workers": opts.workers, "client_cpus": opts.client_cpus,
            **timed_fields(opts),
-           **({"smoke": {"cpus_per_node": 2, "cpu_pinning": False, "memory_per_node_bytes": SMOKE_BUDGET,
+           "broker_nodes": node_count(opts.broker), "cpus_per_node": opts.node_cpus,
+           **({"smoke": {"cpus_per_node": opts.node_cpus, "cpu_pinning": False, "memory_per_node_bytes": SMOKE_BUDGET,
                          "cgroup": "v1", "shared_client_cpus": opts.client_cpus,
                          "nofile": min(65536, resource.getrlimit(resource.RLIMIT_NOFILE)[1]),
                          "host_cpus": os.cpu_count()}} if opts.smoke else {}),
-           "precog_revision": opts.precog_revision if opts.broker == "precog" else None,
+           "precog_revision": opts.precog_revision if is_precog(opts.broker) else None,
            "platform": {k: v for k, v in platform.uname()._asdict().items() if k != "node"},
            "cpu": json.loads(command("lscpu", "-J")),
            "data_filesystem": command("findmnt", "-T", str(opts.data_root), "-n", "-o", "FSTYPE,OPTIONS"),
            "driver_sha256": sha256sum(opts.driver), "runner_sha256": sha256sum(Path(__file__)),
            "host_pressure_start": host_pressure(),
            "disk_free_start_bytes": disk_guard(opts.data_root, opts.reserve_gib, opts.docker_root)}
-    if opts.broker == "precog":
+    if is_precog(opts.broker):
         row["precog_binary_sha256"] = sha256sum(opts.precog_binary)
         row["precog_compression"] = opts.precog_compression
     if opts.broker == "s2lite":

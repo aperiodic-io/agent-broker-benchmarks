@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from run import GIB, disk_guard, driver_args, s3_bucket_request, verify_budget
+from run import BUDGET, GIB, disk_guard, driver_args, node_count, s3_bucket_request, verify_budget
 
 
 class Budget(unittest.TestCase):
@@ -49,6 +49,21 @@ class Driver(unittest.TestCase):
         self.assertIn("-precog-compression=true", on)
         self.assertIn("-precog-compression=false", off)
         self.assertFalse(any(a.startswith("-precog-compression") for a in other))
+
+    def test_six_node_precog_drives_the_precog_adapter_with_six_endpoints(self):
+        base = dict(driver=Path("bin/agent-bench"), namespace="bench", workers=128, seed=7, timeout=600,
+                    profile="agent-episode-v1", streams=100, rounds=14, followers=0, precog_compression="on")
+        args = driver_args(SimpleNamespace(**base, broker="precog6"), [f"a:{i}" for i in range(6)])
+        self.assertEqual(args[args.index("-broker") + 1], "precog")
+        self.assertEqual(len(args[args.index("-endpoints") + 1].split(",")), 6)
+        self.assertEqual((node_count("precog6"), node_count("precog"), node_count("redpanda")), (6, 3, 3))
+
+    def test_one_cpu_budget(self):
+        values = {"cpu.max": "100000 100000", "cpuset.cpus.effective": "4",
+                  "memory.max": str(BUDGET), "memory.swap.max": "0"}
+        verify_budget(values, 4, 1)
+        with self.assertRaises(RuntimeError):
+            verify_budget(values, 4, 2)
 
 
 class S3(unittest.TestCase):
