@@ -41,8 +41,6 @@ func run() error {
 	flag.DurationVar(&paced.GapCap, "gap-cap", 900*time.Second, "timed profiles: longest gap drawn")
 	flag.DurationVar(&paced.Window, "burst-window", 10*time.Millisecond, "batched profiles: co-written gap")
 	flag.DurationVar(&paced.Linger, "linger", 0, "batched profiles: merge records due within this of a group's first")
-	flag.DurationVar(&paced.Target, "p99-target", 50*time.Millisecond, "timed profiles: p99 scheduled-to-ack target")
-	flag.DurationVar(&paced.MaxLag, "max-lag", 5*time.Millisecond, "timed profiles: p99 scheduling lag limit")
 	flag.BoolVar(&adapterOptions.PrecogCompression, "precog-compression", true,
 		"Precog: keep the client's default lz4 batch compression (false sends uncompressed batches)")
 	flag.Parse()
@@ -220,11 +218,6 @@ func runTimed(profile string, cfg bench.PacedConfig, fixed bench.Config, broker,
 	}
 	output := map[string]any{"type": "result", "broker": broker, "evidence": target.Evidence,
 		"verified_payloads": nil, "result": measured}
-	if errors.Is(err, bench.ErrClientLimited) {
-		// Keep the evidence; the runner never publishes a client-limited row.
-		output["client_error"] = err.Error()
-		return errors.Join(err, enc.Encode(output))
-	}
 	if err != nil {
 		return err
 	}

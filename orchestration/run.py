@@ -823,8 +823,7 @@ def driver_args(opts, nodes):
         return args + ["-profile", opts.profile, "-sessions", str(opts.sessions),
                        "-warmup", f"{opts.warmup}s", "-duration", f"{opts.duration}s",
                        "-gap-cap", f"{opts.gap_cap}s", "-burst-window", f"{opts.burst_window_ms}ms",
-                       "-linger", f"{opts.linger_ms}ms", "-p99-target", f"{opts.p99_target_ms}ms",
-                       "-max-lag", f"{opts.max_lag_ms}ms"]
+                       "-linger", f"{opts.linger_ms}ms"]
     args += ["-streams", str(opts.streams), "-rounds", str(opts.rounds)]
     if opts.followers:
         args.extend(("-followers", str(opts.followers)))
@@ -916,8 +915,6 @@ def options():
     timed.add_argument("--gap-cap", type=int, default=900, help="longest gap drawn, seconds")
     timed.add_argument("--burst-window-ms", type=int, default=10)
     timed.add_argument("--linger-ms", type=int, default=0)
-    timed.add_argument("--p99-target-ms", type=int, default=50)
-    timed.add_argument("--max-lag-ms", type=int, default=5)
     p.add_argument("--namespace", default="bench")
     p.add_argument("--seed", type=int, default=20261128)
     p.add_argument("--workers", type=int, help="appends in flight (default 128, timed profiles 1024)")
@@ -947,8 +944,8 @@ def options():
             p.error("timed profiles take --sessions (1 to 1,000,000) instead of --streams and --rounds")
         if opts.followers:
             p.error("live subscribers are only defined for agent-episode-v1")
-        if opts.warmup < 0 or opts.duration < 1 or opts.gap_cap < 10 or opts.p99_target_ms < 1 or opts.max_lag_ms < 1:
-            p.error("timed windows, gap cap, target and lag limit must be positive")
+        if opts.warmup < 0 or opts.duration < 1 or opts.gap_cap < 10:
+            p.error("timed windows and the gap cap must be positive")
         if opts.timeout < opts.warmup + opts.duration + 60:
             p.error("timeout must cover warm-up, measurement, drain and readback")
         opts.workers = opts.workers or 1024
@@ -1006,7 +1003,7 @@ def timed_fields(opts):
         return {"streams": opts.streams, "rounds": opts.rounds, "followers": opts.followers}
     return {"sessions": opts.sessions, "warmup_seconds": opts.warmup, "duration_seconds": opts.duration,
             "gap_cap_seconds": opts.gap_cap, "burst_window_ms": opts.burst_window_ms,
-            "linger_ms": opts.linger_ms, "p99_target_ms": opts.p99_target_ms, "max_lag_ms": opts.max_lag_ms,
+            "linger_ms": opts.linger_ms,
             "followers": 0}
 
 
@@ -1044,6 +1041,7 @@ def run(opts):
         deployment = Deployment(opts, work)
         try:
             row.update(measure(deployment, opts, deployment.provision()))
+            row["broker"] = opts.broker  # the driver reports its adapter (precog for precog6)
             if opts.broker == "robustmq":
                 deployment.verify_robustmq_inodes()
             if opts.broker == "rabbitmq":

@@ -24,9 +24,6 @@ const MaxGroup = 64
 // MaxLanes bounds the appends in flight across all streams in a timed run.
 const MaxLanes = 16384
 
-// ErrClientLimited marks a timed run whose driver could not keep its schedule.
-var ErrClientLimited = errors.New("driver scheduling lag exceeded its limit; the client, not the broker, limited this run")
-
 // PacedConfig is an open-loop run at measured session timing. Records keep
 // the agent-episode-v1 bytes; only the send times and grouping differ.
 type PacedConfig struct {
@@ -35,8 +32,6 @@ type PacedConfig struct {
 	Lanes     int // maximum appends in flight across all streams
 	Warmup    time.Duration
 	Duration  time.Duration
-	Target    time.Duration // p99 scheduled-to-ack target for the capacity metric
-	MaxLag    time.Duration // p99 scheduling lag above which the run is client-limited
 }
 
 func (c PacedConfig) Validate() error {
@@ -46,9 +41,8 @@ func (c PacedConfig) Validate() error {
 	if err := c.Schedule.Validate(); err != nil {
 		return err
 	}
-	if c.Lanes <= 0 || c.Lanes > MaxLanes || c.Warmup < 0 || c.Duration < time.Second ||
-		c.Target <= 0 || c.MaxLag <= 0 {
-		return fmt.Errorf("lanes must be 1–%d, the duration at least 1s, and target and lag limits positive", MaxLanes)
+	if c.Lanes <= 0 || c.Lanes > MaxLanes || c.Warmup < 0 || c.Duration < time.Second {
+		return fmt.Errorf("lanes must be 1–%d and the duration at least 1s", MaxLanes)
 	}
 	return nil
 }
@@ -66,8 +60,6 @@ type PacedResult struct {
 	GapCapSeconds   float64 `json:"gap_cap_seconds"`
 	BurstWindowMS   float64 `json:"burst_window_ms"`
 	LingerMS        float64 `json:"linger_ms"`
-	TargetP99MS     float64 `json:"p99_target_ms"`
-	MaxLagP99MS     float64 `json:"max_lag_p99_ms"`
 
 	// Records scheduled inside the measurement window, all acknowledged.
 	Events           uint64             `json:"events"`
@@ -83,8 +75,6 @@ type PacedResult struct {
 	AppendMS         map[string]float64 `json:"append_to_ack_ms"`
 	LagMS            map[string]float64 `json:"scheduling_lag_ms"`
 	EventKinds       map[string]Count   `json:"event_kinds"`
-	MeetsTarget      bool               `json:"meets_target"`
-	ClientLimited    bool               `json:"client_limited"`
 	BatchAPI         string             `json:"batch_api,omitempty"`
 	LaneWaits        uint64             `json:"lane_waits"`
 
@@ -460,8 +450,7 @@ func RunPaced(ctx context.Context, cfg PacedConfig, newPublisher func(int) Publi
 	out := PacedResult{Workload: cfg.Profile, RecordSchema: workload.Version, Namespace: cfg.Namespace,
 		Seed: cfg.Seed, Sessions: cfg.Sessions, Lanes: cfg.Lanes, WarmupSeconds: cfg.Warmup.Seconds(),
 		DurationSeconds: seconds, StaggerSeconds: cfg.Stagger.Seconds(), GapCapSeconds: cfg.GapCap.Seconds(),
-		BurstWindowMS: ms(cfg.Window), LingerMS: ms(cfg.Linger), TargetP99MS: ms(cfg.Target),
-		MaxLagP99MS: ms(cfg.MaxLag), Seconds: seconds, EventKinds: map[string]Count{}, BatchAPI: batchAPI}
+		BurstWindowMS: ms(cfg.Window), LingerMS: ms(cfg.Linger), Seconds: seconds, EventKinds: map[string]Count{}, BatchAPI: batchAPI}
 	var scheduled, appendLatency, lag histogram
 	counts := map[uint32]int{}
 	for _, s := range shards {
@@ -510,11 +499,6 @@ func RunPaced(ctx context.Context, cfg PacedConfig, newPublisher func(int) Publi
 	out.DriverHeapBytes = heap
 	out.DriverHeapPerSession = float64(max(heap, heapBefore)) / float64(cfg.Sessions)
 	out.DriverMaxRSSBytes = maxRSS()
-	out.ClientLimited = lag.quantile(.99) > cfg.MaxLag
-	out.MeetsTarget = !out.ClientLimited && scheduled.quantile(.99) <= cfg.Target
-	if out.ClientLimited {
-		return out, exp, ErrClientLimited
-	}
 	return out, exp, nil
 }
 

@@ -9,9 +9,9 @@ metrics:
   coding-agent session writes 0.2–0.3 events/s. At 100 streams each stream receives
   tens to hundreds of events/s, so that cell is a history-depth and saturation test,
   not 100 agents. The results tables report events/s per stream to show the rate.
-- **Session capacity** (`agent-paced-v1`): the largest number of concurrent sessions
-  served with p99 scheduled-to-ack latency within a target (default 50 ms) and zero
-  failed appends, in an open loop at measured session timing.
+- **Sessions at measured timing** (`agent-paced-v1`): latency, throughput and CPU as the
+  number of concurrent sessions grows, in an open loop at measured session timing. Every
+  run's numbers are reported; there is no pass/fail threshold.
   `agent-burst-v1` prices a multi-record append for co-written records.
 
 Payload MiB/s, acknowledgment latency, CPU use and per-node memory are recorded with
@@ -25,6 +25,7 @@ that the measured acknowledgment follows stable storage on at least two nodes.
 - [Workload research and reproducibility](docs/workload.md)
 - [Broker qualification](docs/brokers.md)
 - [Design implications for Precog and the MQTT comparison](docs/design-notes.md)
+- [One CPU per node, with a six-node Precog cluster (smoke run)](results/2026-12-02/cpu1-precog6-smoke/README.md)
 - [Saturation, 100,000–250,000 sessions and PostgreSQL HA (smoke run, not publishable)](results/2026-12-02/smoke-saturation-250k-postgres/README.md)
 - [Precog 55a7230, Redpanda and Iggy at measured agent timing (smoke run, not publishable)](results/2026-12-01/timed-smoke-precog-55a7230-redpanda-iggy/README.md)
 - [Precog, Redpanda and s2-lite on Silo at measured agent timing (smoke run, not publishable)](results/2026-12-01/timed-smoke-precog-redpanda-s2lite/README.md)
@@ -91,7 +92,7 @@ Both subscribers must receive every event. The results include send-to-delivery
 latency and drain time alongside the producer and cgroup measurements.
 [Live subscriber layouts and timing](docs/methodology.md#two-live-subscribers)
 
-## Measure session capacity
+## Measure sessions at measured timing
 
 ```sh
 python3 orchestration/run.py redis --profile agent-paced-v1 --sessions 10000 \
@@ -109,13 +110,14 @@ state, write one episode, then move to a fresh stream. Latency counts from the
 scheduled time. A cell runs 60 s of warm-up and 300 s of measurement by default, so a
 six-cardinality sweep takes about 40 minutes per broker and repetition, plus
 provisioning. `--sessions` overrides the matrix sweep (1,000 to 200,000 by default).
-`--p99-target-ms`, `--gap-cap`, `--warmup` and `--duration` follow the `--` on the
-matrix command. The summary reports capacity per broker and every cell's events/s,
-events/s per session, records per append, latency and CPU per event. A run whose
-driver falls behind its schedule (p99 lag above 5 ms) fails as client-limited.
+`--gap-cap`, `--warmup` and `--duration` follow the `--` on the matrix command. The
+summary reports every cell's latency quantiles, scheduling lag and lane waits, events/s,
+events/s per session, records per append and CPU per event. `--node-cpus 1` gives each broker node
+one CPU instead of two, and broker `precog6` runs a six-node Precog cluster in which each
+stream lives on three of the six nodes.
 Use `--profile agent-burst-v1` to compare multi-record appends.
 [Workload](docs/workload.md#agent-paced-v1) ·
-[Methodology](docs/methodology.md#session-capacity-at-measured-timing)
+[Methodology](docs/methodology.md#sessions-at-measured-timing)
 
 ## Generate the corpus
 

@@ -87,7 +87,7 @@ time: replaying measured session timestamps with one append in flight per stream
 gives 1.00–1.13 records per append, and co-written bursts add at most about 5–20%.
 Cross-stream coalescing therefore matters far more than batching within a stream,
 which pays off only if a logger writes streamed model deltas (10–40 records/s per
-stream). `agent-paced-v1` measures session capacity at real timing,
+stream). `agent-paced-v1` measures sessions at real timing,
 `agent-burst-v1` prices a multi-record append, and the hypothetical
 `agent-deltas-v1` covers the streamed-delta case.
 [Measured session timing](workload.md#measured-session-timing)
