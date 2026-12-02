@@ -58,8 +58,8 @@ type Options struct {
 
 func Open(ctx context.Context, broker string, nodes []string, namespace, token string, workers int, live bool,
 	opts Options) (Target, error) {
-	if len(nodes) != 3 {
-		return Target{}, errors.New("three broker endpoints are required")
+	if len(nodes) != 3 && (broker != "precog" || len(nodes) != 6) {
+		return Target{}, errors.New("three broker endpoints are required (three or six for Precog)")
 	}
 	switch broker {
 	case "nats":
@@ -78,6 +78,11 @@ func Open(ctx context.Context, broker string, nodes []string, namespace, token s
 		return openPulsar(ctx, nodes, namespace)
 	case "artemis":
 		return openArtemis(ctx, nodes, live)
+	case "postgres":
+		if live {
+			return Target{}, errors.New("Postgres live subscribers are not qualified")
+		}
+		return openPostgres(ctx, nodes, token, workers)
 	case "s2lite":
 		if live {
 			return Target{}, errors.New("s2-lite live subscribers are not qualified")
@@ -414,7 +419,7 @@ func openPrecog(nodes []string, token string, compress bool) (Target, error) {
 		Verify: func(ctx context.Context, exp bench.Expect) (int, error) {
 			return verifyPrecog(ctx, cl, exp)
 		},
-		Evidence: map[string]any{"api": "Producer.Sync", "stable_copies": 2, "storage_nodes": 3,
+		Evidence: map[string]any{"api": "Producer.Sync", "stable_copies": 2, "storage_nodes": len(nodes),
 			"required_server_setting": "flush_delay_ms=0", "compression": precogCompression(compress)},
 	}, nil
 }

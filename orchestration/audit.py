@@ -81,7 +81,7 @@ def episode_problems(row, broker, streams):
         problems.append("event counts do not cover every stream and round")
     if result.get("workload") != EPISODE:
         problems.append("unexpected workload")
-    readbacks = {"precog": 16 * (rounds + 2), "s2lite": 16 * (rounds + 2), "nats": 32, "redis": 32, "valkey": 32, "artemis": 36}
+    readbacks = {"precog": 16 * (rounds + 2), "precog6": 16 * (rounds + 2), "s2lite": 16 * (rounds + 2), "postgres": 16 * (rounds + 2), "nats": 32, "redis": 32, "valkey": 32, "artemis": 36}
     if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":
         readbacks[broker] = streams * (rounds + 2)
     if row.get("followers"):
@@ -105,9 +105,6 @@ def timed_problems(row, broker, profile):
     events, total = result.get("events", 0), result.get("total_events", 0)
     if not 0 < events <= total or result.get("stored_streams", 0) < 1 or result.get("appends", 0) < 1:
         problems.append("no acknowledged records in the window")
-    if result.get("client_limited") or result.get("scheduling_lag_ms", {}).get("p99", math.inf) > row.get(
-            "max_lag_ms", 0):
-        problems.append("driver scheduling lag exceeded its limit")
     for key in ("scheduled_to_ack_ms", "append_to_ack_ms", "scheduling_lag_ms"):
         p = result.get(key, {})
         values = [p.get(k, -1) for k in ("p50", "p99", "p999", "max")]
@@ -115,10 +112,7 @@ def timed_problems(row, broker, profile):
             problems.append(f"invalid {key} quantiles")
     if result.get("scheduled_to_ack_ms", {}).get("p99", 0) < result.get("append_to_ack_ms", {}).get("p50", 0):
         problems.append("scheduled-to-ack latency below the append latency")
-    if result.get("meets_target") != (result.get("scheduled_to_ack_ms", {}).get("p99", math.inf)
-                                      <= result.get("p99_target_ms", -1)):
-        problems.append("target verdict disagrees with the p99")
-    readbacks = {"precog": row.get("readback_sample_events"), "s2lite": row.get("readback_sample_events"), "nats": 2 * row.get("readback_streams", 0),
+    readbacks = {"precog": row.get("readback_sample_events"), "precog6": row.get("readback_sample_events"), "s2lite": row.get("readback_sample_events"), "postgres": row.get("readback_sample_events"), "nats": 2 * row.get("readback_streams", 0),
                  "redis": 2 * row.get("readback_streams", 0), "valkey": 2 * row.get("readback_streams", 0),
                  "artemis": 36}
     if broker == "robustmq" and row.get("evidence", {}).get("readback_mode") == "complete_payload_scan":

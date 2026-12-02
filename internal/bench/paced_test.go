@@ -69,8 +69,6 @@ func pacedConfig(profile string, sessions int) PacedConfig {
 		Schedule: workload.Schedule{Profile: profile, Seed: 5, Sessions: sessions, Stagger: 500 * time.Millisecond,
 			GapCap: 900 * time.Second, Window: 10 * time.Millisecond},
 		Namespace: "test", Lanes: 4096, Warmup: 500 * time.Millisecond, Duration: time.Second,
-		// The production guard is 5 ms; a shared test machine needs headroom.
-		Target: 50 * time.Millisecond, MaxLag: 25 * time.Millisecond,
 	}
 }
 
@@ -108,7 +106,7 @@ func TestPacedRunSendsEveryScheduledRecordInOrder(t *testing.T) {
 		t.Fatalf("acknowledged %d records on %d streams, scheduled %d streams", result.TotalEvents, len(got), len(want))
 	}
 	if result.Events == 0 || result.Events >= result.TotalEvents || result.Appends != result.Events ||
-		result.RecordsPerAppend != 1 || result.BatchAPI != "" || result.ClientLimited {
+		result.RecordsPerAppend != 1 || result.BatchAPI != "" {
 		t.Fatalf("unexpected counters: %+v", result)
 	}
 	if rate := result.EventsPerStream; rate <= 0 || rate != result.EventsPerSec/3000 {
@@ -127,7 +125,7 @@ func TestQueueingBehindASlowAppendCountsFromTheScheduledTime(t *testing.T) {
 	// their stream. That wait is broker latency, not driver lag.
 	sched, appendMS, lag := result.ScheduledMS, result.AppendMS, result.LagMS
 	if appendMS["p50"] < 40 || appendMS["p99"] > 150 || sched["p99"] < appendMS["p99"]+20 ||
-		sched["max"] < 75 || lag["p99"] > 25 || result.MeetsTarget {
+		sched["max"] < 75 || lag["p99"] > 25 {
 		t.Fatalf("scheduled %v append %v lag %v", sched, appendMS, lag)
 	}
 }
@@ -157,20 +155,24 @@ func TestBatchedProfileFallsBackOrUsesTheNativeBatch(t *testing.T) {
 	}
 }
 
-func TestPacedFailuresInvalidateTheRun(t *testing.T) {
+func TestPacedFailuresFailTheRun(t *testing.T) {
 	store := newSlowStore(0)
 	store.failAt = 50
 	if _, _, err := RunPaced(context.Background(), pacedConfig(workload.PacedVersion, 3000),
 		func(int) Publisher { return single{store} }, nil); err == nil {
 		t.Fatal("failed append was accepted")
 	}
-	// One lane for thousands of sessions cannot keep the schedule.
+}
+
+func TestAStarvedDriverIsReportedNotRejected(t *testing.T) {
+	// One lane for a thousand sessions cannot keep the schedule: the run still
+	// completes and reports its lag and lane waits.
 	cfg := pacedConfig(workload.PacedVersion, 1000)
 	cfg.Lanes = 1
 	starved := newSlowStore(2 * time.Millisecond)
 	result, _, err := RunPaced(context.Background(), cfg, func(int) Publisher { return single{starved} }, nil)
-	if !errors.Is(err, ErrClientLimited) || !result.ClientLimited || result.MeetsTarget || result.LaneWaits == 0 {
-		t.Fatalf("lane-starved run was accepted: %v %+v", err, result.LagMS)
+	if err != nil || result.LaneWaits == 0 || result.LagMS["p99"] < 5 {
+		t.Fatalf("starved run: %v lag %v waits %d", err, result.LagMS, result.LaneWaits)
 	}
 }
 

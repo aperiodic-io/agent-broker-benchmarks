@@ -1,0 +1,80 @@
+{
+  "cases": [
+    [
+      1,
+      "precog",
+      250000
+    ],
+    [
+      1,
+      "redpanda",
+      100000
+    ],
+    [
+      1,
+      "precog",
+      100000
+    ],
+    [
+      1,
+      "redpanda",
+      250000
+    ],
+    [
+      2,
+      "redpanda",
+      250000
+    ],
+    [
+      2,
+      "precog",
+      250000
+    ],
+    [
+      2,
+      "redpanda",
+      100000
+    ],
+    [
+      2,
+      "precog",
+      100000
+    ],
+    [
+      3,
+      "redpanda",
+      100000
+    ],
+    [
+      3,
+      "precog",
+      100000
+    ],
+    [
+      3,
+      "precog",
+      250000
+    ],
+    [
+      3,
+      "redpanda",
+      250000
+    ]
+  ],
+  "seed": 20261128,
+  "runner_args": [
+    "--smoke",
+    "--warmup",
+    "30",
+    "--duration",
+    "90",
+    "--timeout",
+    "900",
+    "--precog-binary",
+    "/home/user/precog/target/release/precog-node",
+    "--precog-revision",
+    "55a7230b377a4af3be4292c726683d49a350fdf8"
+  ],
+  "source_revision": "37309e342c57134194587d9adc0eb2212a3bd3ea",
+  "profile": "agent-paced-v1"
+}

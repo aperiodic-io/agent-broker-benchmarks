@@ -1,0 +1,431 @@
+[
+  {
+    "broker": "iggy",
+    "sessions": 200,
+    "profile": "agent-deltas-v1",
+    "smoke": true,
+    "successful": 3,
+    "failed": 0,
+    "client_limited": 0,
+    "events_per_second": {
+      "median": 2163.366666666667,
+      "min": 2163.366666666667,
+      "max": 2163.366666666667
+    },
+    "events_per_second_per_session": {
+      "median": 10.816833333333333,
+      "min": 10.816833333333333,
+      "max": 10.816833333333333
+    },
+    "appends_per_second": {
+      "median": 2163.366666666667,
+      "min": 2163.366666666667,
+      "max": 2163.366666666667
+    },
+    "records_per_append": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "payload_mib_per_second": {
+      "median": 5.6533096631368,
+      "min": 5.6533096631368,
+      "max": 5.6533096631368
+    },
+    "stored_streams": {
+      "median": 175,
+      "min": 175,
+      "max": 175
+    },
+    "client_cpu_cores": {
+      "median": 0.3711526555555556,
+      "min": 0.3639317444444444,
+      "max": 0.3792469555555556
+    },
+    "driver_heap_bytes_per_session": {
+      "median": 782254.08,
+      "min": 649379.84,
+      "max": 797163.52
+    },
+    "scheduled_to_ack_ms": {
+      "p50": {
+        "median": 6.930432,
+        "min": 6.832128,
+        "max": 7.225344
+      },
+      "p99": {
+        "median": 105.119744,
+        "min": 97.779712,
+        "max": 122.421248
+      },
+      "p999": {
+        "median": 305.135616,
+        "min": 231.211008,
+        "max": 321.912832
+      },
+      "max": {
+        "median": 397.307532,
+        "min": 308.297068,
+        "max": 410.166037
+      }
+    },
+    "append_to_ack_ms": {
+      "p50": {
+        "median": 6.406144,
+        "min": 6.340608,
+        "max": 6.668288
+      },
+      "p99": {
+        "median": 43.122688,
+        "min": 41.549824,
+        "max": 53.870592
+      },
+      "p999": {
+        "median": 149.42208,
+        "min": 149.42208,
+        "max": 165.15072
+      },
+      "max": {
+        "median": 355.277213,
+        "min": 267.210212,
+        "max": 368.310817
+      }
+    },
+    "scheduling_lag_ms": {
+      "p50": {
+        "median": 0.320512,
+        "min": 0.320512,
+        "max": 0.320512
+      },
+      "p99": {
+        "median": 1.683456,
+        "min": 1.57696,
+        "max": 1.937408
+      },
+      "p999": {
+        "median": 5.685248,
+        "min": 4.276224,
+        "max": 11.567104
+      },
+      "max": {
+        "median": 31.344857,
+        "min": 21.078198,
+        "max": 35.213631
+      }
+    },
+    "cluster_cpu_cores": {
+      "median": 1.931741588888889,
+      "min": 1.9073417555555556,
+      "max": 1.9350852666666667
+    },
+    "max_node_steady_anon_mib": {
+      "median": 1726.349609375,
+      "min": 1726.189453125,
+      "max": 1728.12109375
+    },
+    "max_node_steady_charged_mib": {
+      "median": 3071.28125,
+      "min": 3070.3125,
+      "max": 3071.720703125
+    },
+    "max_node_peak_mib": {
+      "median": 3414.97265625,
+      "min": 3414.26953125,
+      "max": 3418.76171875
+    },
+    "cluster_cpu_us_per_event": {
+      "median": 892.933046742988,
+      "min": 881.6544069685624,
+      "max": 894.478636692809
+    },
+    "p99_target_ms": 50,
+    "meets_target": false,
+    "batch_api": "sequential"
+  },
+  {
+    "broker": "precog",
+    "sessions": 200,
+    "profile": "agent-deltas-v1",
+    "smoke": true,
+    "successful": 3,
+    "failed": 0,
+    "client_limited": 0,
+    "events_per_second": {
+      "median": 2163.366666666667,
+      "min": 2163.366666666667,
+      "max": 2163.366666666667
+    },
+    "events_per_second_per_session": {
+      "median": 10.816833333333333,
+      "min": 10.816833333333333,
+      "max": 10.816833333333333
+    },
+    "appends_per_second": {
+      "median": 2163.0222222222224,
+      "min": 2162.366666666667,
+      "max": 2163.366666666667
+    },
+    "records_per_append": {
+      "median": 1.000159242212542,
+      "min": 1,
+      "max": 1.0004624562593454
+    },
+    "payload_mib_per_second": {
+      "median": 5.6533096631368,
+      "min": 5.6533096631368,
+      "max": 5.6533096631368
+    },
+    "stored_streams": {
+      "median": 175,
+      "min": 175,
+      "max": 175
+    },
+    "client_cpu_cores": {
+      "median": 0.5791355777777778,
+      "min": 0.5589425555555556,
+      "max": 0.5824960222222222
+    },
+    "driver_heap_bytes_per_session": {
+      "median": 52469.76,
+      "min": 42311.68,
+      "max": 57466.88
+    },
+    "scheduled_to_ack_ms": {
+      "p50": {
+        "median": 1.298432,
+        "min": 1.232896,
+        "max": 1.314816
+      },
+      "p99": {
+        "median": 8.044544,
+        "min": 6.602752,
+        "max": 9.732096
+      },
+      "p999": {
+        "median": 37.617664,
+        "min": 16.023552,
+        "max": 39.452672
+      },
+      "max": {
+        "median": 75.377167,
+        "min": 33.156525,
+        "max": 179.488708
+      }
+    },
+    "append_to_ack_ms": {
+      "p50": {
+        "median": 0.948224,
+        "min": 0.894976,
+        "max": 0.968704
+      },
+      "p99": {
+        "median": 6.504448,
+        "min": 5.783552,
+        "max": 8.208384
+      },
+      "p999": {
+        "median": 19.464192,
+        "min": 15.433728,
+        "max": 36.569088
+      },
+      "max": {
+        "median": 75.274743,
+        "min": 32.687396,
+        "max": 178.418722
+      }
+    },
+    "scheduling_lag_ms": {
+      "p50": {
+        "median": 0.279552,
+        "min": 0.277504,
+        "max": 0.279552
+      },
+      "p99": {
+        "median": 1.273856,
+        "min": 1.241088,
+        "max": 1.306624
+      },
+      "p999": {
+        "median": 3.776512,
+        "min": 3.64544,
+        "max": 3.874816
+      },
+      "max": {
+        "median": 27.571066,
+        "min": 8.876994,
+        "max": 40.7397
+      }
+    },
+    "cluster_cpu_cores": {
+      "median": 0.9827136555555556,
+      "min": 0.9473392222222222,
+      "max": 0.984353488888889
+    },
+    "max_node_steady_anon_mib": {
+      "median": 100.587890625,
+      "min": 100.525390625,
+      "max": 100.603515625
+    },
+    "max_node_steady_charged_mib": {
+      "median": 443.916015625,
+      "min": 443.87890625,
+      "max": 443.94921875
+    },
+    "max_node_peak_mib": {
+      "median": 516.32421875,
+      "min": 515.87109375,
+      "max": 516.44921875
+    },
+    "cluster_cpu_us_per_event": {
+      "median": 454.25200947083505,
+      "min": 437.90044323918994,
+      "max": 455.01001011797456
+    },
+    "p99_target_ms": 50,
+    "meets_target": true,
+    "batch_api": "native"
+  },
+  {
+    "broker": "redpanda",
+    "sessions": 200,
+    "profile": "agent-deltas-v1",
+    "smoke": true,
+    "successful": 3,
+    "failed": 0,
+    "client_limited": 0,
+    "events_per_second": {
+      "median": 2163.366666666667,
+      "min": 2163.366666666667,
+      "max": 2163.366666666667
+    },
+    "events_per_second_per_session": {
+      "median": 10.816833333333333,
+      "min": 10.816833333333333,
+      "max": 10.816833333333333
+    },
+    "appends_per_second": {
+      "median": 2163.366666666667,
+      "min": 2163.366666666667,
+      "max": 2163.366666666667
+    },
+    "records_per_append": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "payload_mib_per_second": {
+      "median": 5.6533096631368,
+      "min": 5.6533096631368,
+      "max": 5.6533096631368
+    },
+    "stored_streams": {
+      "median": 175,
+      "min": 175,
+      "max": 175
+    },
+    "client_cpu_cores": {
+      "median": 0.5028326444444444,
+      "min": 0.4937419333333333,
+      "max": 0.5055462333333334
+    },
+    "driver_heap_bytes_per_session": {
+      "median": 40263.68,
+      "min": 35061.76,
+      "max": 48455.68
+    },
+    "scheduled_to_ack_ms": {
+      "p50": {
+        "median": 2.052096,
+        "min": 2.002944,
+        "max": 2.121728
+      },
+      "p99": {
+        "median": 8.339456,
+        "min": 8.208384,
+        "max": 12.484608
+      },
+      "p999": {
+        "median": 36.569088,
+        "min": 22.60992,
+        "max": 102.498304
+      },
+      "max": {
+        "median": 87.449155,
+        "min": 42.899027,
+        "max": 160.946866
+      }
+    },
+    "append_to_ack_ms": {
+      "p50": {
+        "median": 1.667072,
+        "min": 1.61792,
+        "max": 1.7408
+      },
+      "p99": {
+        "median": 7.45472,
+        "min": 7.225344,
+        "max": 9.797632
+      },
+      "p999": {
+        "median": 26.673152,
+        "min": 21.430272,
+        "max": 50.987008
+      },
+      "max": {
+        "median": 86.716099,
+        "min": 42.79818,
+        "max": 160.815259
+      }
+    },
+    "scheduling_lag_ms": {
+      "p50": {
+        "median": 0.273408,
+        "min": 0.27136,
+        "max": 0.275456
+      },
+      "p99": {
+        "median": 1.429504,
+        "min": 1.388544,
+        "max": 1.486848
+      },
+      "p999": {
+        "median": 4.440064,
+        "min": 4.071424,
+        "max": 5.128192
+      },
+      "max": {
+        "median": 16.018303,
+        "min": 14.810978,
+        "max": 34.755455
+      }
+    },
+    "cluster_cpu_cores": {
+      "median": 1.3742264444444445,
+      "min": 1.3620276333333334,
+      "max": 1.406425711111111
+    },
+    "max_node_steady_anon_mib": {
+      "median": 1024.103515625,
+      "min": 1023.833984375,
+      "max": 1025.857421875
+    },
+    "max_node_steady_charged_mib": {
+      "median": 1030.154296875,
+      "min": 1029.771484375,
+      "max": 1031.4921875
+    },
+    "max_node_peak_mib": {
+      "median": 1179.51171875,
+      "min": 1179.1796875,
+      "max": 1180.19921875
+    },
+    "cluster_cpu_us_per_event": {
+      "median": 635.2258568178199,
+      "min": 629.5870479653627,
+      "max": 650.1097260956429
+    },
+    "p99_target_ms": 50,
+    "meets_target": true,
+    "batch_api": "sequential"
+  }
+]

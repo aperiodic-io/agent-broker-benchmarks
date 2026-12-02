@@ -37,13 +37,13 @@ Results before December 2026 ran Precog uncompressed.
 A full episode uses 14 records. Complete episodes repeat until at least 100,000
 records are measured, with one full episode minimum for every stream.
 
-## Session capacity at measured timing
+## Sessions at measured timing
 
-The saturated closed loop says how fast a broker drains a backlog. It does not say how
-many real sessions a cluster can serve within a latency target, which is the capacity
-question an operator asks. The timed profiles (`agent-paced-v1`, `agent-burst-v1` and
-the hypothetical `agent-deltas-v1`, see [workload](workload.md#agent-paced-v1)) answer
-it with an open loop. The durability contract, the failure rule and readback are
+The saturated closed loop says how fast a broker drains a backlog. It does not say what
+latency real sessions see as their number grows, which is the question an operator asks.
+The timed profiles (`agent-paced-v1`, `agent-burst-v1` and the hypothetical
+`agent-deltas-v1`, see [workload](workload.md#agent-paced-v1)) answer it with an open
+loop. The durability contract, the failure rule and readback are
 unchanged.
 
 **Open loop.** Every record has a scheduled send time. A stream keeps one writer, strict
@@ -59,13 +59,13 @@ Append-to-ack latency runs from the adapter call to its acknowledgment, as in th
 fixed-work driver. Both include payload generation, tens of microseconds per record.
 Quantiles use a log-linear histogram with under 0.8% relative error.
 
-**Scheduling-lag guard.** Scheduling lag is the time from when an append could start
-(its group's scheduled time or the previous acknowledgment on the stream, whichever is
+**Scheduling lag.** Scheduling lag is the time from when an append could start (its
+group's scheduled time or the previous acknowledgment on the stream, whichever is
 later) to the adapter call. It covers timer lateness, payload generation and waiting
-for a free in-flight slot (`lane_waits` counts those waits). A run whose p99 lag
-exceeds `-max-lag` (default 5 ms) is client-limited: the driver exits non-zero, the
-result keeps its evidence with an error, and neither summaries nor capacity use it.
-The result also reports client CPU cores and microseconds per record, driver heap per
+for a free in-flight slot (`lane_waits` counts those waits). It is reported with every
+run, never used to reject one: high lag with many lane waits means appends were slow
+and every lane was waiting on the broker; high lag with few lane waits and busy client
+CPUs means the load generator itself fell behind. The result also reports client CPU cores and microseconds per record, driver heap per
 session and peak RSS. On a 4-CPU client, an in-memory publisher at 400,000 sessions
 (46,700 records/s) measured p99 lag of 2 ms, 1.5 client cores and about 200 bytes of
 driver heap per session.
@@ -78,13 +78,12 @@ phases at the window boundaries, so cgroup CPU and memory cover the same interva
 the records. Events/s is measured records divided by the window length, and events/s
 per session divides it by the active sessions.
 
-**Capacity.** Sweep active sessions (default 1,000, 10,000, 25,000, 50,000, 100,000 and
-200,000). The headline is the largest swept session count at which every attempt is
-valid, none is client-limited, and the median p99 scheduled-to-ack latency is at most
-`-p99-target` (default 50 ms, a placeholder pending the owner's target), with the same
-holding at every smaller swept count. Report the limiting reason and refine the sweep
-around it. Summaries also report events/s, events/s per session, records per append,
-cluster CPU microseconds per record and memory.
+**Sweep.** Sweep active sessions (default 1,000, 10,000, 25,000, 50,000, 100,000 and
+200,000) and report every run's numbers: scheduled-to-ack and append latency quantiles,
+scheduling lag, lane waits, events/s, events/s per session, records per append, cluster
+CPU microseconds per record, client CPU and memory. There is no pass/fail threshold; a
+reader applies their own latency target to the table. Only a run that fails (a failed
+append, a readback mismatch, a broker that never starts) has no numbers.
 
 **Readback.** The driver tracks each stream's acknowledged record count, including
 warm-up and drain. Streams are sparse because sessions churn onto fresh streams, and
@@ -159,7 +158,8 @@ After timing, the driver verifies regenerated payload bytes. Precog replays all
 events on evenly spaced sampled streams. JetStream checks total messages and the
 first and last messages by sampled subject. Redis and Valkey check sampled stream
 lengths and the first and last payload. s2-lite checks each sampled stream's tail
-and replays every record of it. Kafka, Redpanda, Iggy and Pulsar sample
+and replays every record of it. PostgreSQL replays each sampled stream from the primary
+and checks its row count on a standby. Kafka, Redpanda, Iggy and Pulsar sample
 partition tails. RobustMQ scans the full log and checks each stream's regenerated
 payloads and sequence order. This distinguishes unused offsets from duplicate
 or missing records. RabbitMQ checks total queue depth and samples queue heads.
@@ -172,5 +172,6 @@ Kafka, Redpanda, Iggy, RobustMQ and Pulsar share twelve physical partitions keye
 by the logical stream identifier. RabbitMQ and Artemis use twelve keyed queue
 buckets. Those layouts model shared durable ingress. Redis and Valkey store one
 stream key per session. JetStream provides per-subject lookup on one file-backed
-stream. Precog and s2-lite provide native per-session replay. Keep these API differences
+stream. Precog and s2-lite provide native per-session replay; PostgreSQL replays a session
+through its (stream, seq) primary key. Keep these API differences
 with the timing results when choosing a system for independent agent streams.

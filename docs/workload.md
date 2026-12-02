@@ -200,6 +200,7 @@ Adapters with a native multi-record append under the same barrier implement
 |---|---|
 | Precog | Native: `Producer.Put` for each record, then one `Sync`, sends one batch in one append request acknowledged after two stable copies. A group above the client's 1 MiB batch limit takes a second request. |
 | Redis, Valkey | Native: pipelined `XADD`s and one `WAITAOF 1 1` on the same connection. `WAITAOF` covers every earlier write on the connection, so the barrier holds for each record. |
+| PostgreSQL | Native: one multi-row `INSERT` in one autocommit transaction, acknowledged after the quorum WAL flush. |
 | s2-lite | Native: one append request carries every record of the group and returns one acknowledgment after the WAL write holding them is durable. |
 | Kafka, Redpanda, RobustMQ | Sequential. With `ProducerLinger(0)` franz-go cannot guarantee that one group becomes one produce request without client-wide manual flushing. |
 | NATS, Pulsar, RabbitMQ, Artemis, Iggy | Sequential. Iggy's `SendMessages` accepts several messages; its confirmation shape for a group is untested. |

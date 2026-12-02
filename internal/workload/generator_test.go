@@ -44,3 +44,38 @@ func TestNamesMatchAllRunsAndAreGloballyDistinct(t *testing.T) {
 		seen[name] = true
 	}
 }
+
+func TestEventMatchesReferenceEncoding(t *testing.T) {
+	for _, seed := range []uint64{1, 41, 20261128} {
+		g := New(seed)
+		for stream := uint32(0); stream < 400; stream += 7 {
+			for seq := uint64(0); seq < 200; seq++ {
+				got, want := g.Event(stream, seq), g.eventReference(stream, seq)
+				if got.Kind != want.Kind || !bytes.Equal(got.Payload, want.Payload) {
+					t.Fatalf("seed %d stream %d seq %d:\n got %.300s\nwant %.300s", seed, stream, seq, got.Payload, want.Payload)
+				}
+			}
+		}
+	}
+}
+
+func TestAppendStringMatchesEncodingJSON(t *testing.T) {
+	for _, s := range []string{"", "plain", "a\"b\\c\n\r\t<>&\x01\x1f", "caf\u00e9 \u2028"} {
+		want, _ := json.Marshal(s)
+		if got := appendString(nil, []byte(s)); !bytes.Equal(got, want) {
+			t.Fatalf("%q: got %s want %s", s, got, want)
+		}
+	}
+}
+
+func TestWordsNeedNoEscaping(t *testing.T) {
+	var words []string
+	for _, list := range [][]string{components[:], actions[:], paths[:], notes[:]} {
+		words = append(words, list...)
+	}
+	for _, w := range append(words, " the ", ". ", "; checked=", " digest=", ".rs:", ": ", "/", "_") {
+		if quoted := appendString(nil, []byte(w)); string(quoted) != `"`+w+`"` {
+			t.Fatalf("%q needs escaping in JSON", w)
+		}
+	}
+}

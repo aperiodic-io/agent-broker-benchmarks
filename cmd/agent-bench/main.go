@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
+	"runtime/pprof"
 	"strings"
 	"syscall"
 	"time"
@@ -19,7 +21,7 @@ import (
 
 func run() error {
 	broker := flag.String("broker", "", "broker adapter")
-	endpoints := flag.String("endpoints", "", "three comma-separated broker endpoints")
+	endpoints := flag.String("endpoints", "", "comma-separated broker endpoints: three, or three or six for Precog")
 	corpus := flag.Bool("corpus", false, "emit generated JSON records instead of connecting")
 	followers := flag.Int("followers", 0, "independent live subscribers per stream (0 or 2)")
 	cfg := bench.Config{}
@@ -39,11 +41,26 @@ func run() error {
 	flag.DurationVar(&paced.GapCap, "gap-cap", 900*time.Second, "timed profiles: longest gap drawn")
 	flag.DurationVar(&paced.Window, "burst-window", 10*time.Millisecond, "batched profiles: co-written gap")
 	flag.DurationVar(&paced.Linger, "linger", 0, "batched profiles: merge records due within this of a group's first")
-	flag.DurationVar(&paced.Target, "p99-target", 50*time.Millisecond, "timed profiles: p99 scheduled-to-ack target")
-	flag.DurationVar(&paced.MaxLag, "max-lag", 5*time.Millisecond, "timed profiles: p99 scheduling lag limit")
 	flag.BoolVar(&adapterOptions.PrecogCompression, "precog-compression", true,
 		"Precog: keep the client's default lz4 batch compression (false sends uncompressed batches)")
 	flag.Parse()
+	// The driver's live heap is small and its allocation rate high, so the
+	// default GC target spends a large share of client CPU on marking. A
+	// larger target trades memory for that CPU, the same for every broker.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(400)
+	}
+	// A CPU profile for tuning the driver; set only by hand, never by the runner.
+	if path := os.Getenv("AGENT_BENCH_CPUPROFILE"); path != "" {
+		f, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		if err := pprof.StartCPUProfile(f); err != nil {
+			return err
+		}
+		defer pprof.StopCPUProfile()
+	}
 	if workload.Timed(*profile) {
 		return runTimed(*profile, paced, cfg, *broker, *endpoints, *corpus, *followers, *timeout)
 	}
@@ -201,11 +218,6 @@ func runTimed(profile string, cfg bench.PacedConfig, fixed bench.Config, broker,
 	}
 	output := map[string]any{"type": "result", "broker": broker, "evidence": target.Evidence,
 		"verified_payloads": nil, "result": measured}
-	if errors.Is(err, bench.ErrClientLimited) {
-		// Keep the evidence; the runner never publishes a client-limited row.
-		output["client_error"] = err.Error()
-		return errors.Join(err, enc.Encode(output))
-	}
 	if err != nil {
 		return err
 	}

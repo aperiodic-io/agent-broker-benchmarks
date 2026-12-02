@@ -1,0 +1,446 @@
+[
+  {
+    "broker": "postgres",
+    "sessions": 2000,
+    "profile": "agent-paced-v1",
+    "smoke": true,
+    "successful": 3,
+    "failed": 0,
+    "client_limited": 0,
+    "events_per_second": {
+      "median": 227.35555555555555,
+      "min": 227.35555555555555,
+      "max": 227.35555555555555
+    },
+    "events_per_second_per_session": {
+      "median": 0.11367777777777778,
+      "min": 0.11367777777777778,
+      "max": 0.11367777777777778
+    },
+    "appends_per_second": {
+      "median": 227.35555555555555,
+      "min": 227.35555555555555,
+      "max": 227.35555555555555
+    },
+    "records_per_append": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "payload_mib_per_second": {
+      "median": 0.5609162648518881,
+      "min": 0.5609162648518881,
+      "max": 0.5609162648518881
+    },
+    "stored_streams": {
+      "median": 1795,
+      "min": 1795,
+      "max": 1795
+    },
+    "client_cpu_cores": {
+      "median": 0.12162133333333333,
+      "min": 0.12111481111111111,
+      "max": 0.12266794444444444
+    },
+    "driver_heap_bytes_per_session": {
+      "median": 9101.312,
+      "min": 7303.168,
+      "max": 10584.064
+    },
+    "scheduled_to_ack_ms": {
+      "p50": {
+        "median": 2.203648,
+        "min": 2.187264,
+        "max": 2.220032
+      },
+      "p99": {
+        "median": 5.3248,
+        "min": 5.128192,
+        "max": 5.81632
+      },
+      "p999": {
+        "median": 38.404096,
+        "min": 37.879808,
+        "max": 38.928384
+      },
+      "max": {
+        "median": 84.88437,
+        "min": 79.274655,
+        "max": 99.761377
+      }
+    },
+    "append_to_ack_ms": {
+      "p50": {
+        "median": 1.544192,
+        "min": 1.511424,
+        "max": 1.544192
+      },
+      "p99": {
+        "median": 4.087808,
+        "min": 4.071424,
+        "max": 4.571136
+      },
+      "p999": {
+        "median": 34.209792,
+        "min": 31.916032,
+        "max": 35.520512
+      },
+      "max": {
+        "median": 83.016244,
+        "min": 75.822007,
+        "max": 99.411091
+      }
+    },
+    "scheduling_lag_ms": {
+      "p50": {
+        "median": 0.5632,
+        "min": 0.555008,
+        "max": 0.5632
+      },
+      "p99": {
+        "median": 1.257472,
+        "min": 1.24928,
+        "max": 1.257472
+      },
+      "p999": {
+        "median": 2.482176,
+        "min": 2.06848,
+        "max": 2.940928
+      },
+      "max": {
+        "median": 9.934016,
+        "min": 8.934929,
+        "max": 12.634697
+      }
+    },
+    "cluster_cpu_cores": {
+      "median": 0.26371123333333335,
+      "min": 0.26067925555555554,
+      "max": 0.26536645555555555
+    },
+    "max_node_steady_anon_mib": {
+      "median": 343.50390625,
+      "min": 341.59765625,
+      "max": 345.99609375
+    },
+    "max_node_steady_charged_mib": {
+      "median": 602.845703125,
+      "min": 598.1484375,
+      "max": 605.583984375
+    },
+    "max_node_peak_mib": {
+      "median": 666.16015625,
+      "min": 660.92578125,
+      "max": 668.875
+    },
+    "cluster_cpu_us_per_event": {
+      "median": 1159.9067051119148,
+      "min": 1146.5708630632391,
+      "max": 1167.1870296158731
+    },
+    "p99_target_ms": 50,
+    "meets_target": true
+  },
+  {
+    "broker": "postgres",
+    "sessions": 10000,
+    "profile": "agent-paced-v1",
+    "smoke": true,
+    "successful": 3,
+    "failed": 0,
+    "client_limited": 0,
+    "events_per_second": {
+      "median": 1174.8555555555556,
+      "min": 1174.8555555555556,
+      "max": 1174.8555555555556
+    },
+    "events_per_second_per_session": {
+      "median": 0.11748555555555557,
+      "min": 0.11748555555555557,
+      "max": 0.11748555555555557
+    },
+    "appends_per_second": {
+      "median": 1174.8555555555556,
+      "min": 1174.8555555555556,
+      "max": 1174.8555555555556
+    },
+    "records_per_append": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "payload_mib_per_second": {
+      "median": 2.971701388888889,
+      "min": 2.971701388888889,
+      "max": 2.971701388888889
+    },
+    "stored_streams": {
+      "median": 9058,
+      "min": 9058,
+      "max": 9058
+    },
+    "client_cpu_cores": {
+      "median": 0.4034000333333333,
+      "min": 0.37666593333333337,
+      "max": 0.40824083333333333
+    },
+    "driver_heap_bytes_per_session": {
+      "median": 2073.3952,
+      "min": 1848.9344,
+      "max": 2202.0096
+    },
+    "scheduled_to_ack_ms": {
+      "p50": {
+        "median": 1.839104,
+        "min": 1.708032,
+        "max": 1.880064
+      },
+      "p99": {
+        "median": 33.947648,
+        "min": 33.685504,
+        "max": 34.209792
+      },
+      "p999": {
+        "median": 153.616384,
+        "min": 142.082048,
+        "max": 168.296448
+      },
+      "max": {
+        "median": 194.418278,
+        "min": 186.763951,
+        "max": 196.166851
+      }
+    },
+    "append_to_ack_ms": {
+      "p50": {
+        "median": 1.355776,
+        "min": 1.224704,
+        "max": 1.396736
+      },
+      "p99": {
+        "median": 14.123008,
+        "min": 11.698176,
+        "max": 19.726336
+      },
+      "p999": {
+        "median": 145.227776,
+        "min": 133.431296,
+        "max": 165.15072
+      },
+      "max": {
+        "median": 192.559672,
+        "min": 171.403535,
+        "max": 192.758258
+      }
+    },
+    "scheduling_lag_ms": {
+      "p50": {
+        "median": 0.334848,
+        "min": 0.330752,
+        "max": 0.345088
+      },
+      "p99": {
+        "median": 1.257472,
+        "min": 1.224704,
+        "max": 1.265664
+      },
+      "p999": {
+        "median": 2.646016,
+        "min": 2.49856,
+        "max": 2.99008
+      },
+      "max": {
+        "median": 17.510114,
+        "min": 11.813691,
+        "max": 18.78134
+      }
+    },
+    "cluster_cpu_cores": {
+      "median": 0.9003393888888889,
+      "min": 0.8371324,
+      "max": 0.9118067111111111
+    },
+    "max_node_steady_anon_mib": {
+      "median": 424.05078125,
+      "min": 419.68359375,
+      "max": 424.9921875
+    },
+    "max_node_steady_charged_mib": {
+      "median": 1038.73828125,
+      "min": 1033.78125,
+      "max": 1039.375
+    },
+    "max_node_peak_mib": {
+      "median": 1175.26171875,
+      "min": 1172.01953125,
+      "max": 1176.96484375
+    },
+    "cluster_cpu_us_per_event": {
+      "median": 766.3404957583438,
+      "min": 712.5407000387754,
+      "max": 776.1011188136603
+    },
+    "p99_target_ms": 50,
+    "meets_target": true
+  },
+  {
+    "broker": "postgres",
+    "sessions": 25000,
+    "profile": "agent-paced-v1",
+    "smoke": true,
+    "successful": 3,
+    "failed": 0,
+    "client_limited": 0,
+    "events_per_second": {
+      "median": 2938.4666666666667,
+      "min": 2938.4666666666667,
+      "max": 2938.4666666666667
+    },
+    "events_per_second_per_session": {
+      "median": 0.11753866666666667,
+      "min": 0.11753866666666667,
+      "max": 0.11753866666666667
+    },
+    "appends_per_second": {
+      "median": 2938.4666666666667,
+      "min": 2938.4666666666667,
+      "max": 2938.4666666666667
+    },
+    "records_per_append": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "payload_mib_per_second": {
+      "median": 7.467229599422879,
+      "min": 7.467229599422879,
+      "max": 7.467229599422879
+    },
+    "stored_streams": {
+      "median": 22604,
+      "min": 22604,
+      "max": 22604
+    },
+    "client_cpu_cores": {
+      "median": 0.6555529888888889,
+      "min": 0.6497445,
+      "max": 0.6643884555555556
+    },
+    "driver_heap_bytes_per_session": {
+      "median": 916.19328,
+      "min": 845.74208,
+      "max": 1122.63168
+    },
+    "scheduled_to_ack_ms": {
+      "p50": {
+        "median": 1.929216,
+        "min": 1.896448,
+        "max": 1.937408
+      },
+      "p99": {
+        "median": 158.859264,
+        "min": 83.099648,
+        "max": 218.628096
+      },
+      "p999": {
+        "median": 391.118848,
+        "min": 309.32992,
+        "max": 443.547648
+      },
+      "max": {
+        "median": 517.735157,
+        "min": 465.520632,
+        "max": 594.425805
+      }
+    },
+    "append_to_ack_ms": {
+      "p50": {
+        "median": 1.568768,
+        "min": 1.536,
+        "max": 1.585152
+      },
+      "p99": {
+        "median": 76.808192,
+        "min": 67.895296,
+        "max": 97.255424
+      },
+      "p999": {
+        "median": 357.564416,
+        "min": 279.969792,
+        "max": 397.410304
+      },
+      "max": {
+        "median": 442.129118,
+        "min": 346.958082,
+        "max": 458.667839
+      }
+    },
+    "scheduling_lag_ms": {
+      "p50": {
+        "median": 0.190976,
+        "min": 0.189952,
+        "max": 0.190976
+      },
+      "p99": {
+        "median": 1.503232,
+        "min": 1.486848,
+        "max": 1.527808
+      },
+      "p999": {
+        "median": 6.701056,
+        "min": 6.045696,
+        "max": 6.930432
+      },
+      "max": {
+        "median": 28.951124,
+        "min": 26.466345,
+        "max": 45.070908
+      }
+    },
+    "cluster_cpu_cores": {
+      "median": 1.4275649000000001,
+      "min": 1.4216500111111112,
+      "max": 1.4417222444444444
+    },
+    "max_node_steady_anon_mib": {
+      "median": 443.14453125,
+      "min": 440.40234375,
+      "max": 444.466796875
+    },
+    "max_node_steady_charged_mib": {
+      "median": 1752.642578125,
+      "min": 1613.9921875,
+      "max": 1764.57421875
+    },
+    "max_node_peak_mib": {
+      "median": 2039.8984375,
+      "min": 1904.5390625,
+      "max": 2062.51953125
+    },
+    "cluster_cpu_us_per_event": {
+      "median": 485.8196678539828,
+      "min": 483.80675106442516,
+      "max": 490.63760389016187
+    },
+    "p99_target_ms": 50,
+    "meets_target": false
+  },
+  {
+    "broker": "postgres",
+    "sessions": 50000,
+    "profile": "agent-paced-v1",
+    "smoke": true,
+    "successful": 0,
+    "failed": 3,
+    "client_limited": 3
+  },
+  {
+    "broker": "postgres",
+    "sessions": 100000,
+    "profile": "agent-paced-v1",
+    "smoke": true,
+    "successful": 0,
+    "failed": 3,
+    "client_limited": 3
+  }
+]

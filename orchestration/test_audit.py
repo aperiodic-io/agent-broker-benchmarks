@@ -42,12 +42,11 @@ def timed(**changes):
     result = {"workload": "agent-paced-v1", "record_schema": "agent-episode-v1", "sessions": 1000,
               "seconds": 300, "duration_seconds": 300, "warmup_seconds": 60, "events": 35000,
               "total_events": 43000, "stored_streams": 1010, "appends": 35000, "events_per_second": 35000 / 300,
-              "scheduled_to_ack_ms": latency, "append_to_ack_ms": dict(latency), "scheduling_lag_ms": lag,
-              "p99_target_ms": 50, "meets_target": True, "client_limited": False}
+              "scheduled_to_ack_ms": latency, "append_to_ack_ms": dict(latency), "scheduling_lag_ms": lag}
     result.update(changes)
     return {"broker": "precog", "profile": "agent-paced-v1", "sessions": 1000, "seed": 22, "workers": 1024,
             "client_cpus": "8-11",
-            "duration_seconds": 300, "warmup_seconds": 60, "max_lag_ms": 5, "readback_streams": 16,
+            "duration_seconds": 300, "warmup_seconds": 60, "readback_streams": 16,
             "readback_sample_events": 700, "verified_payloads": 700, "result": result}
 
 
@@ -59,10 +58,8 @@ class TimedAudit(unittest.TestCase):
     def test_wall_time_bounded_cells_need_no_fixed_record_count(self):
         self.assertEqual(self.problems(timed()), [])
 
-    def test_client_limited_or_inconsistent_rows_are_rejected(self):
-        self.assertIn("driver scheduling lag exceeded its limit",
-                      self.problems(timed(scheduling_lag_ms={"p50": 1, "p99": 6, "p999": 7, "max": 8})))
-        self.assertIn("target verdict disagrees with the p99", self.problems(timed(meets_target=False)))
+    def test_inconsistent_rows_are_flagged_but_driver_lag_is_only_reported(self):
+        self.assertEqual(self.problems(timed(scheduling_lag_ms={"p50": 1, "p99": 60, "p999": 70, "max": 80})), [])
         self.assertIn("measurement window differs from the case", self.problems(timed(seconds=200)))
         row = timed()
         row["verified_payloads"] = 699

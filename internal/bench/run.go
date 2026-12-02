@@ -90,13 +90,17 @@ func RunLive(ctx context.Context, cfg Config, newPublisher func(int) Publisher, 
 				defer wg.Done()
 				result := stage{kinds: make(map[string]Count)}
 				out[worker] = result
+				var buffer []byte // reused: an append is done with its payload once it returns
 				for seq := first; seq < first+rounds; seq++ {
 					for i := worker; i < cfg.Streams; i += n {
 						if ctx.Err() != nil {
 							return
 						}
 						name := workload.Name(cfg.Namespace, uint32(i))
-						event := g.Event(uint32(i), uint64(seq))
+						event := g.AppendEvent(buffer[:0], uint32(i), uint64(seq))
+						if cap(event.Payload) <= 256<<10 { // Never hold the rare huge buffer.
+							buffer = event.Payload
+						}
 						if live != nil {
 							live.Before(event)
 						}
