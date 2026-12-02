@@ -300,9 +300,15 @@ func (s *pacedShard) run(ctx context.Context, jobs chan<- *pacedJob) error {
 func lane(ctx context.Context, publisher Publisher, seed uint64, ns string, jobs <-chan *pacedJob) {
 	g := workload.New(seed)
 	batch, native := publisher.(BatchPublisher)
+	// Payload buffers, reused job after job: an adapter is done with a payload
+	// once its append returns, and the scheduler reads only lengths and kinds.
+	var buffers [MaxGroup][]byte
 	for job := range jobs {
 		for i, e := range job.events {
-			job.events[i] = g.Event(e.Stream, e.Sequence)
+			job.events[i] = g.AppendEvent(buffers[i][:0], e.Stream, e.Sequence)
+			if cap(job.events[i].Payload) <= 256<<10 { // Never hold the rare huge buffer.
+				buffers[i] = job.events[i].Payload
+			}
 		}
 		name := workload.Name(ns, job.first.Stream)
 		job.start = time.Now()
@@ -324,6 +330,7 @@ func lane(ctx context.Context, publisher Publisher, seed uint64, ns string, jobs
 			}
 		}
 		if job.err != nil {
+			buffers = [MaxGroup][]byte{} // A failed append may still hold them.
 			job.err = fmt.Errorf("%s records %d–%d: %w", name, job.first.Seq,
 				job.first.Seq+uint64(len(job.events))-1, job.err)
 		}

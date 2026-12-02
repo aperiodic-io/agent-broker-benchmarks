@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
+	"runtime/pprof"
 	"strings"
 	"syscall"
 	"time"
@@ -44,6 +46,23 @@ func run() error {
 	flag.BoolVar(&adapterOptions.PrecogCompression, "precog-compression", true,
 		"Precog: keep the client's default lz4 batch compression (false sends uncompressed batches)")
 	flag.Parse()
+	// The driver's live heap is small and its allocation rate high, so the
+	// default GC target spends a large share of client CPU on marking. A
+	// larger target trades memory for that CPU, the same for every broker.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(400)
+	}
+	// A CPU profile for tuning the driver; set only by hand, never by the runner.
+	if path := os.Getenv("AGENT_BENCH_CPUPROFILE"); path != "" {
+		f, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		if err := pprof.StartCPUProfile(f); err != nil {
+			return err
+		}
+		defer pprof.StopCPUProfile()
+	}
 	if workload.Timed(*profile) {
 		return runTimed(*profile, paced, cfg, *broker, *endpoints, *corpus, *followers, *timeout)
 	}
