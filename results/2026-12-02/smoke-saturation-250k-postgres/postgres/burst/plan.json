@@ -1,0 +1,31 @@
+{
+  "cases": [
+    [
+      1,
+      "postgres",
+      10000
+    ],
+    [
+      2,
+      "postgres",
+      10000
+    ],
+    [
+      3,
+      "postgres",
+      10000
+    ]
+  ],
+  "seed": 20261128,
+  "runner_args": [
+    "--smoke",
+    "--warmup",
+    "30",
+    "--duration",
+    "90",
+    "--timeout",
+    "900"
+  ],
+  "source_revision": "9ffd186198b0ee495d185848e8584097aee9e148",
+  "profile": "agent-burst-v1"
+}

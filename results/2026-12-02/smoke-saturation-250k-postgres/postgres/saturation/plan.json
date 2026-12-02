@@ -1,0 +1,71 @@
+{
+  "cases": [
+    [
+      1,
+      "postgres",
+      1000
+    ],
+    [
+      1,
+      "postgres",
+      10000
+    ],
+    [
+      1,
+      "postgres",
+      100
+    ],
+    [
+      1,
+      "postgres",
+      50000
+    ],
+    [
+      2,
+      "postgres",
+      50000
+    ],
+    [
+      2,
+      "postgres",
+      1000
+    ],
+    [
+      2,
+      "postgres",
+      10000
+    ],
+    [
+      2,
+      "postgres",
+      100
+    ],
+    [
+      3,
+      "postgres",
+      10000
+    ],
+    [
+      3,
+      "postgres",
+      100
+    ],
+    [
+      3,
+      "postgres",
+      1000
+    ],
+    [
+      3,
+      "postgres",
+      50000
+    ]
+  ],
+  "seed": 20261128,
+  "runner_args": [
+    "--smoke",
+    "--timeout",
+    "5400"
+  ],
+  "source_revision": "9ffd186198b0ee495d185848e8584097aee9e148"
+}
